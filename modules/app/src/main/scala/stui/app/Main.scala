@@ -133,7 +133,7 @@ object Main extends IOApp.Simple {
         app = rest <+> new McpRoutes(rest, sess, cfg.api.publicUrl).routes
         // ビルド済みの画面の配信。存在しないパスは index.html（SPA）
         all = cfg.staticDir.fold(app)(d =>
-          app <+> Spa.routes(d, Spa.startsWith("api", "auth", "hooks", "mcp", "oauth"))
+          app <+> Spa.routes(d, Spa.startsWith("api", "auth", "hooks", "mcp", "oauth"), appNames = sess.appNames)
         )
         httpApp <- HttpTelemetry(
           Errors.handle(Guards(RateLimit(all, cfg.api.rateLimit), cfg.api).orNotFound, ErrorCode.Unexpected),
