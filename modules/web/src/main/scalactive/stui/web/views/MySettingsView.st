@@ -151,6 +151,8 @@ def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
       <h2>通知</h2>
       <label class="check"><input type="checkbox" :checked="s.desktop.v" @change="setDesktop(s, Dom.checked(event))"> 画面を開いていないとき、デスクトップに通知を出す（この端末）</label>
       <p><PushToggle /></p>
+      <h3>営業時間（プッシュ通知を送る時間）</h3>
+      <WorkHoursSettings />
       <p class="muted small">チャンネルごとの通知（すべて・メンションだけ・通知しない・ミュート）は、各チャンネルの ⚙ から変えられます。
         メールは、通知を受けてから少し待っても画面で読まれなかったときだけ送ります。メールでも受け取る種類を選んでください。</p>
       <div class="chips">

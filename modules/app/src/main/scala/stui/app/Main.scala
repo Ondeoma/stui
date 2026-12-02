@@ -76,7 +76,8 @@ object Main extends IOApp.Simple {
         access = new Access2(channels, messages)
         pushStore = new sbirds.push.PushStore(xa)
         push <- Resource.eval(sbirds.push.PushService.create(pushStore, http, cfg.api.publicUrl, "stui"))
-        notifier = new NotifyService(activity, cfg.api, cfg.mailDelaySeconds, Some(push))
+        workHours = new WorkHoursStore(xa)
+        notifier = new NotifyService(activity, cfg.api, cfg.mailDelaySeconds, Some(push), Some(workHours))
         chat = new ChatService(channels, messages, users, access, notifier, hooks, activity, cfg.api)
         webhooks = new WebhookService(hooks, users, channels, chat, hookHttp, cfg.api)
         voice = new VoiceService(voiceStore, channels, chat, access, cfg.api.ice)
@@ -87,6 +88,7 @@ object Main extends IOApp.Simple {
         _ <- Resource.eval(startupNotes(cfg))
         loops = List[IO[Unit]](
           notifier.mailLoop(mailer),
+          notifier.deferredLoop,
           webhooks.loop,
           webhooks.purgeLoop,
           sched.reminderLoop,
@@ -102,6 +104,7 @@ object Main extends IOApp.Simple {
           Health.routes(Database.isPrimary(xa), s"ok ${cfg.nodeId}", errorDetail = true) <+>
             new AuthRoutes(oidc, users, channels, activity, sess, access, cfg.api).routes <+>
             new UserRoutes(users, channels, activity, blobs, emojis, sess, access).routes <+>
+            new WorkHoursRoutes(workHours, sess, access).routes <+>
             new AgentRoutes(users, channels, chat, activity, sess, access).routes <+>
             new ChannelRoutes(channels, messages, users, activity, chat, voice, sess, access).routes <+>
             new MessageRoutes(messages, channels, activity, chat, blobs, sess, access, cfg.api).routes <+>

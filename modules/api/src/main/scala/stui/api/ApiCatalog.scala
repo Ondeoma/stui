@@ -8,6 +8,8 @@ object ApiCatalog {
     Endpoint("PATCH", "/api/me", "自分の名前・タイムゾーンを変える {name?, timezone?}"),
     Endpoint("GET", "/api/me/notify-prefs", "通知の種類ごとのメール送信の設定"),
     Endpoint("PUT", "/api/me/notify-prefs", "通知のメール設定を変える [{kind, email}]"),
+    Endpoint("GET", "/api/me/work-hours", "自分の営業時間（営業時間外のプッシュ通知は溜めて、営業時間に入ったら送る）"),
+    Endpoint("PUT", "/api/me/work-hours", "営業時間を変える {enabled, days: [{day: 1（月）〜7（日）, start: HH:mm, end: HH:mm}]}"),
     Endpoint("GET", "/api/users?q=", "ユーザーを探す"),
     Endpoint("GET", "/api/channels", "参加しているチャンネル・DM（未読・メンションの数つき）"),
     Endpoint("GET", "/api/channels/browse?q=&archived=true", "参加できるチャンネルを探す"),

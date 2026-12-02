@@ -838,3 +838,47 @@ final case class LinkTitleDto(id: String, title: String, icon: Option[String]) d
 /** 見られるものだけ. connected が false なら連携が切れている. */
 final case class LinkTitlesDto(items: List[LinkTitleDto], connected: Boolean) derives Encoder.AsObject, Decoder
 final case class LinkTitlesReq(ids: List[String]) derives Encoder.AsObject, Decoder
+
+// ------------------------------------------------------------------ 営業時間（プッシュ通知を送る時間）
+
+/** 曜日ごとの営業時間. day は 1（月）〜 7（日）、start・end は HH:mm（end は 24:00 まで. start より後）. */
+final case class WorkDayDto(day: Int, start: String, end: String) derives Encoder.AsObject, Decoder
+
+/**
+ * 営業時間. enabled のとき、営業時間外のプッシュ通知は送らずに溜め、営業時間に入ったら送る.
+ * days に無い曜日は休み（一日中送らない）. 時刻は本人のタイムゾーン（個人設定）で数える.
+ */
+final case class WorkHoursDto(enabled: Boolean, days: List[WorkDayDto]) derives Encoder.AsObject, Decoder
+
+object WorkHours {
+
+  /** 既定: 使わない（いつでも送る）. 使い始めたときの曜日は月〜金の 9:00〜18:00. */
+  val Default: WorkHoursDto = WorkHoursDto(false, (1 to 5).map(d => WorkDayDto(d, "09:00", "18:00")).toList)
+
+  val DayLabels: List[String] = List("月", "火", "水", "木", "金", "土", "日")
+
+  def dayLabel(d: Int): String = DayLabels.lift(d - 1).getOrElse(d.toString)
+
+  /** HH:mm を 0 時からの分にする（00:00〜24:00）. */
+  def minutes(s: String): Option[Int] = s.trim match {
+    case s"$h:$m" if h.length == 2 && m.length == 2 && (h + m).forall(_.isDigit) =>
+      val v = h.toInt * 60 + m.toInt
+      Option.when(m.toInt < 60 && v <= 24 * 60)(v)
+    case _ => None
+  }
+
+  /** 確かめて、曜日の順に並べる. 曜日の重なり・開始が終了より後などは断る. */
+  def validate(w: WorkHoursDto): Either[String, WorkHoursDto] =
+    if (w.days.exists(d => d.day < 1 || d.day > 7)) Left("曜日は 1（月）〜 7（日）で指定してください")
+    else if (w.days.map(_.day).distinct.size != w.days.size) Left("同じ曜日が2回あります")
+    else
+      w.days.sortBy(_.day).foldLeft[Either[String, List[WorkDayDto]]](Right(Nil)) { (acc, d) =>
+        acc.flatMap { ds =>
+          (minutes(d.start), minutes(d.end)) match {
+            case (Some(s), Some(e)) if s < e => Right(ds :+ d.copy(start = d.start.trim, end = d.end.trim))
+            case (Some(_), Some(_)) => Left(s"${dayLabel(d.day)}曜日の終わりは、始まりより後にしてください")
+            case _ => Left(s"${dayLabel(d.day)}曜日の時刻は HH:mm（例: 09:00）で指定してください")
+          }
+        }
+      }.map(ds => w.copy(days = ds))
+}

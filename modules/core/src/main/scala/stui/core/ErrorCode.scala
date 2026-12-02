@@ -34,6 +34,7 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case StorageNotConfigured extends ErrorCode("STUI-1030", 503, "添付ファイルの保存先（S3）が設定されていません")
   case TooManyIds extends ErrorCode("STUI-1031", 400, "ids は100件までです")
   case TooManyRequests extends ErrorCode("STUI-1032", 429, "短い時間に要求が多すぎます。しばらく待ってからお試しください")
+  case WorkHoursInvalid extends ErrorCode("STUI-1033", 400, "営業時間の指定が正しくありません")
   case ChannelNameTaken extends ErrorCode("STUI-2001", 409, "同じ名前のチャンネルがすでにあります")
   case ChannelNotFound extends ErrorCode("STUI-2002", 404, "チャンネルが見つかりません")
   case ChannelKindInvalid extends ErrorCode("STUI-2003", 400, "kind は public か private です")
@@ -133,5 +134,6 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case PurgeFailed extends ErrorCode("STUI-9111", 500, "古いデータの削除に失敗しました")
   case McpToolFailed extends ErrorCode("STUI-9112", 500, "MCP のツールの実行に失敗しました")
   case VoiceCleanupFailed extends ErrorCode("STUI-9113", 500, "ボイスチャンネルの接続の片付けに失敗しました")
+  case DeferredPushFailed extends ErrorCode("STUI-9114", 500, "営業時間外に溜めたプッシュ通知の送信に失敗しました")
   case VoiceSignalFeedFailed extends ErrorCode("STUI-9114", 500, "ボイスチャンネルの接続の情報の配信に失敗しました")
 }
