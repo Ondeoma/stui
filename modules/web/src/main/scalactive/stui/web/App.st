@@ -112,6 +112,7 @@ def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
             <RouterLink to="/settings">個人設定・連携・APIキー</RouterLink>
             <RouterLink to="/reminders">リマインダー・定期メッセージ</RouterLink>
             <RouterLink v-if="Store.isAdmin" to="/admin">管理</RouterLink>
+            <AccountSwitcher />
             <a href="#" @click.prevent="logout()">ログアウト</a>
           </div>
         </div>
