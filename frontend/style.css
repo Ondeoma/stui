@@ -242,3 +242,7 @@ header.top a.icon .dot { position: absolute; top: -4px; right: -6px; background:
 /* 右上のユーザーのメニュー（項目は RouterLink もあるので、scoped ではなくここに書く） */
 .menu a { display: block; white-space: nowrap; padding: .45rem .7rem; border-radius: 6px; color: var(--fg); font-size: .92rem; text-decoration: none; }
 .menu a:hover { background: var(--hover); text-decoration: none; }
+
+/* 通知を許可してもらう案内（sbirds-lib の NotifyPrompt）. ヘッダーの下に出す */
+.notify-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; background: var(--accent-weak); border-bottom: 1px solid var(--line); font-size: .88rem; }
+.notify-prompt-text { flex: 1 1 18rem; }

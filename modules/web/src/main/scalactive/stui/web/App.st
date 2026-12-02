@@ -117,6 +117,7 @@ def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
           </div>
         </div>
       </header>
+      <NotifyPrompt v-if="loggedIn" :prefs="Prefs" />
       <main class="content">
         <RouterComponent v-if="s.ready" :routes="routes" />
       </main>
