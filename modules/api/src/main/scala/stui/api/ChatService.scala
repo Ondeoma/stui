@@ -197,9 +197,9 @@ final class ChatService(channels: ChannelStore,
           )
         )
       )
-      // 「すべてのメッセージ」を選んだチャンネル
+      // 「すべてのメッセージ」を選んだチャンネルと、既定のままのチャンネル（既定は、すべてのメッセージ）
       _ <- IO.whenA(!c.isDm && m.rootId.isEmpty)(members.filter(r =>
-        r.notifyLevel == NotifyLevel.All && !r.muted && !notified(r.userId)
+        (r.notifyLevel == NotifyLevel.All || r.notifyLevel == NotifyLevel.Default) && !r.muted && !notified(r.userId)
       )
         .traverse_(r =>
           notifier.send(

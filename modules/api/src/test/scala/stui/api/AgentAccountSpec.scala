@@ -67,7 +67,8 @@ class AgentAccountSpec extends CatsEffectSuite {
           sess,
           access
         ).routes <+>
-        new MessageRoutes(messages, channels, activity, chat, None, sess, access, api).routes
+        new MessageRoutes(messages, channels, activity, chat, None, sess, access, api).routes <+>
+        new NotificationRoutes(activity, sess, access).routes
     val app: HttpApp[IO] = (rest <+> new McpRoutes(rest, sess, api.publicUrl).routes).orNotFound
 
     /** 呼ぶ。cookie はセッション、key は APIキー。 */
@@ -244,6 +245,48 @@ class AgentAccountSpec extends CatsEffectSuite {
           "agent.api_key.revoke",
           "agent.channel.join"
         ).forall(log.map(_.action).contains))
+      } yield ()
+    }
+  }
+
+  test("チャンネルの通知: 既定はすべてのメッセージ. メンションだけにすると、メンションのない投稿は通知しない") {
+    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
+    else {
+      val e = new Env(xaFixture())
+      val tag = UUID.randomUUID().toString.take(8)
+      import e.call
+      import Method.*
+      def channelNotices(c: String, ch: String): IO[Int] =
+        call(GET, "/api/notifications", cookie = Some(c)).map(_._2.hcursor.downField("items").values.toList.flatten
+          .count(n => str(n, "kind") == "channel" && str(n, "channel", "id") == ch))
+      for {
+        la <- e.login(s"投稿者-$tag", admin = false)
+        lb <- e.login(s"読む人-$tag", admin = false)
+        (a, _) = la
+        (b, _) = lb
+        r <- call(
+          POST,
+          "/api/channels",
+          Some(Json.obj("name" -> s"notify-$tag".asJson, "kind" -> "public".asJson, "memberIds" -> Json.arr())),
+          cookie = Some(a)
+        )
+        ch = str(r._2, "id")
+        _ <- call(POST, s"/api/channels/$ch/join", cookie = Some(b))
+        // 既定のまま: メンションのない投稿も通知する
+        r <- call(POST, s"/api/channels/$ch/messages", Some(Json.obj("body" -> "おはようございます".asJson)), cookie = Some(a))
+        _ = assertEquals(r._1, Status.Created, r._2.noSpaces)
+        n1 <- channelNotices(b, ch)
+        _ = assertEquals(n1, 1)
+        // 投稿した本人には通知しない
+        na <- channelNotices(a, ch)
+        _ = assertEquals(na, 0)
+        // メンションだけにすると通知しない
+        r <-
+          call(PATCH, s"/api/channels/$ch/prefs", Some(Json.obj("notifyLevel" -> "mention".asJson)), cookie = Some(b))
+        _ = assert(r._1.isSuccess, r._2.noSpaces)
+        _ <- call(POST, s"/api/channels/$ch/messages", Some(Json.obj("body" -> "二つ目".asJson)), cookie = Some(a))
+        n2 <- channelNotices(b, ch)
+        _ = assertEquals(n2, 1)
       } yield ()
     }
   }

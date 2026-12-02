@@ -29,7 +29,7 @@ object ChannelRole {
   val Admin = "admin"
 }
 
-/** チャンネルの通知の設定. default は「DM はすべて、それ以外はメンションだけ」. */
+/** チャンネルの通知の設定. default は「すべてのメッセージ」（DM もチャンネルも. スレッドの返信はフォローしている人だけ）. */
 object NotifyLevel {
   val Default = "default"
   val All = "all"
@@ -37,7 +37,7 @@ object NotifyLevel {
   val None = "none"
   val all: List[String] = List(Default, All, Mention, None)
   def label(l: String): String = l match {
-    case Default => "既定（DM はすべて・チャンネルはメンションだけ）"
+    case Default => "既定（すべてのメッセージ）"
     case All => "すべてのメッセージ"
     case Mention => "メンションだけ"
     case None => "通知しない"
