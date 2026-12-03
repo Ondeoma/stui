@@ -56,6 +56,7 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case ChannelJoinRequired extends ErrorCode("STUI-2023", 403, "チャンネルに参加してください")
   case ChannelArchivedJoin extends ErrorCode("STUI-2024", 403, "アーカイブしたチャンネルには参加できません")
   case ChannelArchivedPost extends ErrorCode("STUI-2025", 403, "アーカイブしたチャンネルには投稿できません")
+  case ChannelKindChangeInvalid extends ErrorCode("STUI-2026", 400, "公開チャンネルを非公開にすることだけができます")
   case MessageNotFound extends ErrorCode("STUI-3001", 404, "メッセージが見つかりません")
   case MessageTooLong extends ErrorCode("STUI-3002", 400, "メッセージが長すぎます")
   case MessageBodyFormatInvalid

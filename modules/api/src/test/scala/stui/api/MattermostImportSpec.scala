@@ -1,6 +1,5 @@
 package stui.api
 
-import sbirds.db.*
 import cats.effect.*
 import cats.syntax.all.*
 import doobie.*
@@ -20,20 +19,7 @@ import java.util.UUID
  * Mattermost からの取り込み。テスト用の DB の別のスキーマに Mattermost と同じ形の表（使う列だけ）を作り、そこから取り込む。
  * DB を使う。TEST_DATABASE_URL がなければ飛ばす（例: jdbc:postgresql://localhost:54379/stui_test）。
  */
-class MattermostImportSpec extends CatsEffectSuite {
-
-  private val cfg: Option[DbConfig] = sys.env.get("TEST_DATABASE_URL").map(url =>
-    DbConfig(url, sys.env.getOrElse("TEST_DATABASE_USER", "stui"), sys.env.getOrElse("TEST_DATABASE_PASSWORD", "stui"))
-  )
-
-  private val xaFixture = ResourceSuiteLocalFixture(
-    "xa",
-    cfg.fold(Resource.eval(IO.raiseError[doobie.Transactor[IO]](new RuntimeException("no db"))))(c =>
-      Resource.eval(Database.migrate(c)) *> Database.transactor(c)
-    )
-  )
-
-  override def munitFixtures = if cfg.isDefined then List(xaFixture) else Nil
+class MattermostImportSpec extends ApiDbSuite {
 
   /** S3 の代わり（メモリに持つ）。 */
   private final class MemBlobs extends BlobStore {

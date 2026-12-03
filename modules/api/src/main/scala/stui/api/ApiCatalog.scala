@@ -16,7 +16,11 @@ object ApiCatalog {
     Endpoint("POST", "/api/channels", "チャンネルを作る {name, kind: public|private, topic?, purpose?, memberIds, voice?}"),
     Endpoint("GET", "/api/channels/by-name/{name}", "名前でチャンネルを取得"),
     Endpoint("GET", "/api/channels/{channelId}", "チャンネルの情報"),
-    Endpoint("PATCH", "/api/channels/{channelId}", "チャンネルを変える {name?, topic?, purpose?, archived?, autoJoin?, voice?}"),
+    Endpoint(
+      "PATCH",
+      "/api/channels/{channelId}",
+      "チャンネルを変える {name?, topic?, purpose?, archived?, autoJoin?, voice?, kind?: \"private\"（公開→非公開のみ）}"
+    ),
     Endpoint("GET", "/api/voice?watch=", "ボイスチャンネルにいる人（参加しているチャンネルと、watch の公開チャンネル）"),
     Endpoint("DELETE", "/api/channels/{channelId}", "チャンネルを削除する（システム管理者）"),
     Endpoint("POST", "/api/channels/{channelId}/join", "チャンネルに参加する"),

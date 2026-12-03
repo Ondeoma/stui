@@ -5,7 +5,7 @@ import stui.shared.*
 
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 
-// チャンネルの設定: 概要（名前・トピック・説明・アーカイブ）・通知・メンバー・連携（Webhook・定期メッセージ）
+// チャンネルの設定: 概要（名前・トピック・説明・アーカイブ・非公開にする）・通知・メンバー・連携（Webhook・定期メッセージ）
 case class Props(channel: ChannelDto, onClose: Unit => Unit = _ => (), onChanged: ChannelDto => Unit = _ => ())
 
 case class State(tab: RV[String], name: RV[String], topic: RV[String], purpose: RV[String], notifyLevel: RV[String], muted: RV[Boolean],
@@ -64,6 +64,14 @@ def autoJoin(props: Props, on: Boolean): Unit =
 def voice(props: Props, on: Boolean): Unit =
   Toasts.report(Api.updateChannel(props.channel.id, UpdateChannelReq(None, None, None, None, None, Some(on)))) { n =>
     Store.replace(n); props.onChanged(n); Toasts.show(if (on) "ボイスチャンネルにしました" else "ボイスチャンネルをやめました")
+  }
+
+def makePrivate(props: Props): Unit =
+  Dialog.confirm(s"#${props.channel.name} を非公開チャンネルにしますか？ メンバー以外は、過去のメッセージも含めて見られなくなります。自動参加もやめます。公開には戻せません。",
+    "非公開にする") {
+    Toasts.report(Api.updateChannel(props.channel.id, UpdateChannelReq(None, None, None, None, None, kind = Some(ChannelKind.Private)))) { n =>
+      Store.replace(n); props.onChanged(n); Toasts.show("非公開チャンネルにしました")
+    }
   }
 
 def remove(props: Props): Unit =
@@ -163,6 +171,7 @@ def baseUrl: String = org.scalajs.dom.window.location.origin
         <button v-if="isAdmin && props.channel.autoJoin" @click="autoJoin(props, false)">自動参加をやめる</button>
         <button v-if="canManage(props) && !isDm(props) && !props.channel.voice" @click="voice(props, true)">🔊 ボイスチャンネルにする</button>
         <button v-if="canManage(props) && !isDm(props) && props.channel.voice" @click="voice(props, false)">ボイスチャンネルをやめる</button>
+        <button v-if='canManage(props) && props.channel.kind == ChannelKind.Public' @click="makePrivate(props)">🔒 非公開チャンネルにする</button>
         <button v-if="props.channel.member" @click="leave(props)">退出する</button>
         <button v-if="isAdmin" class="danger" @click="remove(props)">チャンネルを削除</button>
       </div>

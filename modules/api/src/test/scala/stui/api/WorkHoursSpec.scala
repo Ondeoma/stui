@@ -1,9 +1,7 @@
 package stui.api
 
-import sbirds.db.*
 import sbirds.push.{PushService, PushStore, Subscription, WebPush}
 import cats.effect.*
-import cats.syntax.all.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 import munit.CatsEffectSuite
@@ -22,20 +20,7 @@ import scala.concurrent.duration.*
  * 営業時間: 営業時間外のプッシュ通知は溜め、営業時間に入ったら送る（既読の分は送らない. 同じ印はまとめる）.
  * DB を使う. TEST_DATABASE_URL がなければ飛ばす.
  */
-class WorkHoursSpec extends CatsEffectSuite {
-
-  private val cfg: Option[DbConfig] = sys.env.get("TEST_DATABASE_URL").map(url =>
-    DbConfig(url, sys.env.getOrElse("TEST_DATABASE_USER", "stui"), sys.env.getOrElse("TEST_DATABASE_PASSWORD", "stui"))
-  )
-
-  private val xaFixture = ResourceSuiteLocalFixture(
-    "xa",
-    cfg.fold(Resource.eval(IO.raiseError[doobie.Transactor[IO]](new RuntimeException("no db"))))(c =>
-      Resource.eval(Database.migrate(c)) *> Database.transactor(c)
-    )
-  )
-
-  override def munitFixtures = if cfg.isDefined then List(xaFixture) else Nil
+class WorkHoursSpec extends ApiDbSuite {
 
   private def push(at: Instant, tag: Option[String], title: String = "t") =
     DeferredPush(UUID.randomUUID(), None, title, "本文", "/c/x", tag, at)

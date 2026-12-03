@@ -257,8 +257,10 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
           r.topic.map(v => fr"topic = ${v.trim.take(250)}"),
           r.purpose.map(v => fr"purpose = ${v.trim.take(250)}"),
           r.archived.map(v => fr"archived = $v"),
-          r.autoJoin.map(v => fr"auto_join = $v"),
-          r.voice.map(v => fr"voice = $v")
+          // 非公開にしたら自動参加もやめる（新しい人が参加して過去のメッセージを読めてしまうため）
+          (if r.kind.contains(ChannelKind.Private) then Some(false) else r.autoJoin).map(v => fr"auto_join = $v"),
+          r.voice.map(v => fr"voice = $v"),
+          r.kind.map(v => fr"kind = $v")
         ).flatten
         if sets.isEmpty then Right(()).pure[ConnectionIO]
         else

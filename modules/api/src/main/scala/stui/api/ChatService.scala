@@ -368,13 +368,20 @@ final class ChatService(channels: ChannelStore,
     access.channel(s, id, Need.Read).flatMap {
       case Left(f) => IO.pure(Left(f))
       case Right(ctx) =>
-        // トピック・説明はメンバーなら誰でも変えられる。名前・アーカイブ・自動参加・ボイスチャンネルかどうかは管理者だけ
-        val manage = r.name.isDefined || r.archived.isDefined || r.autoJoin.isDefined || r.voice.isDefined
+        // トピック・説明はメンバーなら誰でも変えられる。名前・アーカイブ・自動参加・ボイスチャンネルかどうか・公開範囲は管理者だけ
+        val toPrivate = r.kind.exists(_ != ctx.channel.kind)
+        val manage = r.name.isDefined || r.archived.isDefined || r.autoJoin.isDefined || r.voice.isDefined ||
+          r.kind.isDefined
         val allowed =
           if !s.canWrite then Left(AppError(ErrorCode.ApiKeyReadOnly))
           else if ctx.channel.isDm && r.voice.isDefined then Left(AppError(ErrorCode.VoiceDmNotAllowed))
           else if ctx.channel.isDm && manage then Left(AppError(ErrorCode.DmRenameNotAllowed))
           else if manage && !ctx.isChannelAdmin && !s.canAdmin then Left(AppError(ErrorCode.ChannelAdminOnly))
+          // 非公開から公開には戻せない（メンバーだけに見せていた過去のメッセージが、全員に見えてしまうため）
+          else if toPrivate && !(ctx.channel.isPublic && r.kind.contains(ChannelKind.Private)) then
+            Left(AppError(ErrorCode.ChannelKindChangeInvalid))
+          else if toPrivate && r.autoJoin.contains(true) then
+            Left(AppError(ErrorCode.ChannelKindChangeInvalid, "非公開のチャンネルは自動参加にできません"))
           else if r.autoJoin.contains(true) && !s.canAdmin then Left(AppError(ErrorCode.ChannelAutoJoinAdminOnly))
           else if !ctx.isMember && !s.canAdmin then Left(AppError(ErrorCode.ChannelJoinRequired))
           else if ctx.channel.archived && !r.archived.contains(false) && (r.topic.isDefined || r.purpose.isDefined) then
@@ -386,7 +393,7 @@ final class ChatService(channels: ChannelStore,
             r.name.traverse(ChannelName.normalize) match {
               case Left(m) => IO.pure(Left(AppError(ErrorCode.ChannelNameInvalid, m)))
               case Right(name) =>
-                channels.update(id, r, name).flatMap {
+                channels.update(id, r.copy(kind = r.kind.filter(_ => toPrivate)), name).flatMap {
                   case Left(f) => IO.pure(Left(f))
                   case Right(_) =>
                     val c = ctx.channel
@@ -399,6 +406,7 @@ final class ChatService(channels: ChannelStore,
                       r.archived.filter(_ != c.archived).map(a =>
                         if a then s"${s.user.name} さんがチャンネルをアーカイブしました" else s"${s.user.name} さんがアーカイブを戻しました"
                       ),
+                      Option.when(toPrivate)(s"${s.user.name} さんが非公開チャンネルにしました（メンバー以外は見られなくなります）"),
                       r.voice.filter(_ != c.voice).map(v =>
                         if v then s"${s.user.name} さんがボイスチャンネルにしました" else s"${s.user.name} さんがボイスチャンネルをやめました"
                       )

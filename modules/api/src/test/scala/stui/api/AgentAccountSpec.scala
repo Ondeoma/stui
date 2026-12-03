@@ -1,17 +1,11 @@
 package stui.api
 
-import sbirds.db.*
 import cats.effect.*
-import cats.syntax.all.*
 import io.circe.Json
 import io.circe.syntax.*
 import munit.CatsEffectSuite
 import org.http4s.*
-import org.http4s.circe.CirceEntityCodec.*
-import org.http4s.headers.Authorization
-import org.http4s.implicits.*
 import stui.core.*
-import stui.db.*
 
 import java.util.UUID
 
@@ -19,82 +13,7 @@ import java.util.UUID
  * エージェント専用アカウント（管理画面で作り、APIキーで MCP・REST API を使う）の流れ。
  * DB を使う。TEST_DATABASE_URL がなければ飛ばす（例: jdbc:postgresql://localhost:54379/stui_test）。
  */
-class AgentAccountSpec extends CatsEffectSuite {
-
-  private val cfg: Option[DbConfig] = sys.env.get("TEST_DATABASE_URL").map(url =>
-    DbConfig(url, sys.env.getOrElse("TEST_DATABASE_USER", "stui"), sys.env.getOrElse("TEST_DATABASE_PASSWORD", "stui"))
-  )
-
-  private val xaFixture = ResourceSuiteLocalFixture(
-    "xa",
-    cfg.fold(Resource.eval(IO.raiseError[doobie.Transactor[IO]](new RuntimeException("no db"))))(c =>
-      Resource.eval(Database.migrate(c)) *> Database.transactor(c)
-    )
-  )
-
-  override def munitFixtures = if cfg.isDefined then List(xaFixture) else Nil
-
-  /** 本番と同じ組み立て（Main.scala）のうち、この流れで使うルートだけ。 */
-  private final class Env(xa: doobie.Transactor[IO]) {
-    val api = ApiConfig(Set.empty, false, "http://localhost", devLogin = true)
-    val users = new UserStore(xa)
-    val channels = new ChannelStore(xa)
-    val messages = new MessageStore(xa)
-    val activity = new ActivityStore(xa)
-    val sess = new SessionAuth(users, api)
-    val access = new Access2(channels, messages)
-    val chat = new ChatService(
-      channels,
-      messages,
-      users,
-      access,
-      new NotifyService(activity, api, 60),
-      new HookStore(xa),
-      activity,
-      api
-    )
-    val rest: HttpRoutes[IO] =
-      new AuthRoutes(None, users, channels, activity, sess, access, api).routes <+>
-        new UserRoutes(users, channels, activity, None, new EmojiStore(xa), sess, access).routes <+>
-        new AgentRoutes(users, channels, chat, activity, sess, access).routes <+>
-        new ChannelRoutes(
-          channels,
-          messages,
-          users,
-          activity,
-          chat,
-          new VoiceService(new VoiceStore(xa), channels, chat, access, api.ice),
-          sess,
-          access
-        ).routes <+>
-        new MessageRoutes(messages, channels, activity, chat, None, sess, access, api).routes <+>
-        new NotificationRoutes(activity, sess, access).routes
-    val app: HttpApp[IO] = (rest <+> new McpRoutes(rest, sess, api.publicUrl).routes).orNotFound
-
-    /** 呼ぶ。cookie はセッション、key は APIキー。 */
-    def call(m: Method,
-             path: String,
-             body: Option[Json] = None,
-             cookie: Option[String] = None,
-             key: Option[String] = None): IO[(Status, Json)] = {
-      val r0 = Request[IO](m, Uri.unsafeFromString(path))
-      val r1 = cookie.fold(r0)(c => r0.addCookie(api.cookieName, c))
-      val r2 = key.fold(r1)(k => r1.putHeaders(Authorization(Credentials.Token(AuthScheme.Bearer, k))))
-      app.run(body.fold(r2)(r2.withEntity(_))).flatMap(r =>
-        r.bodyText.compile.string.map(s => r.status -> io.circe.parser.parse(s).getOrElse(Json.Null))
-      )
-    }
-
-    /** 開発用のログインで Cookie のセッションを得る。 */
-    def login(name: String, admin: Boolean): IO[(String, UUID)] =
-      app.run(Request[IO](
-        Method.POST,
-        uri"/auth/dev-login"
-      ).withEntity(Json.obj("name" -> name.asJson, "admin" -> admin.asJson))).flatMap { r =>
-        val c = r.cookies.find(_.name == api.cookieName).map(_.content).get
-        call(Method.GET, "/api/me", cookie = Some(c)).map((_, j) => c -> j.hcursor.get[UUID]("id").toOption.get)
-      }
-  }
+class AgentAccountSpec extends ApiDbSuite {
 
   private def str(j: Json, path: String*): String =
     path.foldLeft(j.hcursor: io.circe.ACursor)(_.downField(_)).as[String].getOrElse("")
@@ -102,7 +21,7 @@ class AgentAccountSpec extends CatsEffectSuite {
   test("管理者がエージェント専用アカウントを作り、キーで MCP・REST API を使う。取り消し・無効化で使えなくなる。ログインはできない") {
     if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
     else {
-      val e = new Env(xaFixture())
+      val e = new ApiTestEnv(xaFixture())
       val tag = UUID.randomUUID().toString.take(8)
       import e.call
       import Method.*
@@ -252,7 +171,7 @@ class AgentAccountSpec extends CatsEffectSuite {
   test("チャンネルの通知: 既定はすべてのメッセージ. メンションだけにすると、メンションのない投稿は通知しない") {
     if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
     else {
-      val e = new Env(xaFixture())
+      val e = new ApiTestEnv(xaFixture())
       val tag = UUID.randomUUID().toString.take(8)
       import e.call
       import Method.*

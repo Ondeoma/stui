@@ -227,7 +227,8 @@ final case class UpdateChannelReq(name: Option[String],
                                   purpose: Option[String],
                                   archived: Option[Boolean],
                                   autoJoin: Option[Boolean],
-                                  voice: Option[Boolean] = None) derives Encoder.AsObject, Decoder
+                                  voice: Option[Boolean] = None,
+                                  kind: Option[String] = None) derives Encoder.AsObject, Decoder
 
 final case class MemberPrefReq(favorite: Option[Boolean],
                                muted: Option[Boolean],
