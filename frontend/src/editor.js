@@ -1,7 +1,7 @@
 // コメント・説明のリッチテキストエディタ（Tiptap）の、ライブラリを呼ぶ所だけ。skiwi のエディタを簡略化したもの（同時編集・目次はなし）。
 // ツールバー・候補の一覧・ファイルの選択などの画面は Scala.js（modules/web の Editor.scala）が作り、
 // window.stuiEditor.create(area, opts) で作ったエディタを、戻り値の run・isActive などで操作する。
-import { Editor, Extension } from '@tiptap/core'
+import { Editor, Extension, textblockTypeInputRule } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Mention from '@tiptap/extension-mention'
 import Image from '@tiptap/extension-image'
@@ -68,6 +68,11 @@ const AlignedImage = Image.extend({
 /** 言語を選べるコードブロック（未指定なら自動判定でハイライト）。languages は [{id, label}]（表示の順）。 */
 function codeBlock(languages) {
   return CodeBlockLowlight.extend({
+    // 行の先頭で ``` を打った時点でコードブロックにする（既定は ``` の後に空白が要り、チャットでは Enter で送られてしまう）。
+    // 日本語の入力で打った全角の ｀｀｀ も同じに扱う。言語は、ブロックの上の一覧で選ぶ
+    addInputRules() {
+      return [textblockTypeInputRule({ find: /^(?:```|｀｀｀)$/, type: this.type })]
+    },
     addNodeView() {
       return ({ node, editor, getPos }) => {
         let current = node
