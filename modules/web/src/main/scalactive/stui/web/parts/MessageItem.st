@@ -183,12 +183,13 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
           </button>
         </template>
       </div>
-      <div v-if="!props.m.deleted && !props.editing" class="tools">
+      <div v-if="!props.m.deleted && !props.editing" :class='if (s.picker.v || s.menu.v) "tools open" else "tools"'>
         <button v-for="e in quick" class="tool" :title='e + " を付ける"' @click="react(s, props, e)">{{ e }}</button>
         <button class="tool" title="リアクション" @click="openPicker(s, event)">☺</button>
         <button v-if="!props.inThread" class="tool" title="スレッドで返信" @click="props.onReply(props.m)"><span class="ico ico-thread"></span></button>
         <button class="tool" :title='if (props.m.saved) "保存を外す" else "保存"' @click="save(s, props)"><span :class='if (props.m.saved) "ico ico-bookmark-fill saved" else "ico ico-bookmark"'></span></button>
         <button class="tool" title="その他" @click="openMenu(s, event)">⋯</button>
+        <div v-if="s.picker.v || s.menu.v" class="backdrop" @mousedown="s.picker := false; s.menu := false"></div>
         <div v-if="s.picker" class="pick-wrap">
           <EmojiPicker :categories="Reactions.categories" :down="!s.up.v" :right="true" :onPick="e => react(s, props, e)" :onClose="_ => s.picker := false" />
         </div>
@@ -251,7 +252,10 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
 .rc { color: var(--accent); font-weight: 700; font-size: .85rem; }
 .tools { position: absolute; right: 1rem; top: -.9rem; display: none; gap: 1px; background: var(--bg); border: 1px solid var(--line);
   border-radius: 8px; padding: 2px; box-shadow: var(--shadow); z-index: 5; }
-.msg:hover .tools { display: flex; }
+/* ピッカーやメニューを開いている間は、カーソルがほかのメッセージに移っても消さない */
+.msg:hover .tools, .tools.open { display: flex; }
+/* ピッカーやメニューの外を押したら閉じる */
+.backdrop { position: fixed; inset: 0; z-index: 15; }
 .tool { border: none; background: none; padding: .15rem .35rem; font-size: .95rem; border-radius: 6px; }
 .tool:hover { background: var(--hover); }
 .pick-wrap { position: absolute; right: 0; top: 0; }
