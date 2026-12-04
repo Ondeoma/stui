@@ -851,6 +851,12 @@ final case class WorkDayDto(day: Int, start: String, end: String) derives Encode
  */
 final case class WorkHoursDto(enabled: Boolean, days: List[WorkDayDto]) derives Encoder.AsObject, Decoder
 
+/** プッシュ通知の設定. whileViewing が false なら、画面を見ている間は（どの端末にも）プッシュ通知を送らない. */
+final case class PushPrefsDto(whileViewing: Boolean) derives Encoder.AsObject, Decoder
+
+/** 画面を見ているか（見えていて手前にある）. 見ている間は30秒ごとに送る. */
+final case class ViewingReq(viewing: Boolean) derives Encoder.AsObject, Decoder
+
 object WorkHours {
 
   /** 既定: 使わない（いつでも送る）. 使い始めたときの曜日は月〜金の 9:00〜18:00. */

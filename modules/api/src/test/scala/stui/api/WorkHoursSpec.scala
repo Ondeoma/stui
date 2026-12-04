@@ -124,4 +124,57 @@ class WorkHoursSpec extends ApiDbSuite {
       } yield ()
     }
   }
+
+  test("画面を見ている間は送らない設定: 見ている間だけ送らず、見ていなければ送る. 既定は見ていても送る") {
+    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
+    else {
+      val xa = xaFixture()
+      val hours = new WorkHoursStore(xa)
+      val activity = new ActivityStore(xa)
+      val pushStore = new PushStore(xa)
+      val user = UUID.randomUUID()
+      val endpoint = s"https://fcm.googleapis.com/fcm/send/test-$user"
+      val auth = Base64.getUrlEncoder.withoutPadding.encodeToString(Array.fill[Byte](16)(7))
+      val sent = Ref.unsafe[IO, Int](0)
+      val client = Client.fromHttpApp(HttpApp[IO](_ => sent.update(_ + 1) *> Created()))
+      val svc = new PushService(pushStore, client, WebPush.generateKeys(), "mailto:test@example.com", "stui")
+      val notifier =
+        new NotifyService(activity, ApiConfig(Set.empty, false, "http://localhost"), 60, Some(svc), Some(hours))
+      // 通知して、送った数を数える（送るのは裏で行うので、届くのを少し待つ）
+      def notifyAndCount(expect: Int): IO[Int] =
+        notifier.send(NotificationKind.Channel, user, None, None, None, "t", "b", "/c/1", mail = false) *>
+          sent.get.flatMap(n => if n >= expect then IO.unit else IO.sleep(100.millis)).replicateA_(30) *>
+          IO.sleep(200.millis) *> sent.get
+      for {
+        _ <- sql"insert into app_user (id, sub, name) values ($user, ${"test:" + user}, ${"見ている"})".update.run
+          .transact(xa)
+        _ <- pushStore.subscribe(user, Subscription(endpoint, WebPush.generateKeys().publicKey, auth), None)
+        p0 <- hours.pushPrefs(user)
+        _ = assertEquals(p0, PushPrefsDto(true))
+        // 既定: 見ていても送る
+        _ <- hours.setViewing(user, true, 75)
+        n1 <- notifyAndCount(1)
+        _ = assertEquals(n1, 1)
+        // 見ている間は送らない設定: 見ている間は送らない
+        _ <- hours.setPushPrefs(user, PushPrefsDto(false))
+        n2 <- notifyAndCount(2)
+        _ = assertEquals(n2, 1)
+        // 見ていない（画面を離れた）: 送る
+        _ <- hours.setViewing(user, false, 75)
+        n3 <- notifyAndCount(2)
+        _ = assertEquals(n3, 2)
+        // 知らせが途絶えて期限が過ぎた: 送る
+        _ <- sql"update push_presence set viewing_until = now() - interval '1 second' where user_id = $user".update.run
+          .transact(xa)
+        n4 <- notifyAndCount(3)
+        _ = assertEquals(n4, 3)
+        // 設定を変えても、見ているかの記録は残る（逆も同じ）
+        _ <- hours.setViewing(user, true, 75)
+        p1 <- hours.pushPrefs(user)
+        _ = assertEquals(p1, PushPrefsDto(false))
+        q <- hours.quietNow(user)
+        _ = assert(q)
+      } yield ()
+    }
+  }
 }

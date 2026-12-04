@@ -181,28 +181,67 @@ object Store {
   /** 自分の操作の直後. */
   def changed(): Unit = dom.window.setTimeout(() => poll(), 200)
 
-  /** 画面が隠れているときに、新しい通知をデスクトップに出す（許可されていれば）. */
+  /**
+   * 画面が隠れているときに、新しい通知をデスクトップに出す（許可されていれば）.
+   * この端末でプッシュ通知を受け取っていれば、そちらが知らせるので出さない. 開いているほかのタブとも二重に出さない.
+   */
   private def desktopNotify(): Unit =
     if (
       dom.document.visibilityState.toString != "visible" && Prefs.get("desktop", "on") == "on" &&
       !js.isUndefined(js.Dynamic.global.Notification) &&
       js.Dynamic.global.Notification.permission.asInstanceOf[String] == "granted"
     )
-      Api.notifications(Nil, unread = true).foreach(_.items.headOption.foreach { n =>
-        val no = js.Dynamic.newInstance(js.Dynamic.global.Notification)(
-          n.title,
-          js.Dynamic.literal(
-            body = n.body.take(200),
-            tag = n.id.toString,
-            icon = "/favicon.svg"
+      sbirds.web.Pwa.state().filter(_ != "on").flatMap(_ => Api.notifications(Nil, unread = true)).foreach(
+        _.items.headOption.filter(n => claim(n.id)).foreach { n =>
+          val no = js.Dynamic.newInstance(js.Dynamic.global.Notification)(
+            n.title,
+            js.Dynamic.literal(
+              body = n.body.take(200),
+              tag = n.id.toString,
+              icon = "/favicon.svg"
+            )
           )
-        )
-        no.onclick = (
-          () => {
-            dom.window.focus()
-            n.channel.foreach(c => Router.go(Paths.message(c.id, n.messageId, n.rootId)))
-          }): js.Function0[Unit]
-      })
+          no.onclick = (
+            () => {
+              dom.window.focus()
+              n.channel.foreach(c => Router.go(Paths.message(c.id, n.messageId, n.rootId)))
+            }): js.Function0[Unit]
+        }
+      )
+
+  /** 同じ通知を、開いているほかのタブと二重に出さない（先に出したタブだけが出す. 最近の20件を覚える）. */
+  private def claim(id: UUID): Boolean = scala.util.Try {
+    val ls = dom.window.localStorage
+    val seen = Option(ls.getItem("stui.notified")).getOrElse("").split(',').filter(_.nonEmpty).toList
+    !seen.contains(id.toString) && { ls.setItem("stui.notified", (id.toString :: seen.take(19)).mkString(",")); true }
+  }.getOrElse(true)
+
+  // ---------------------------------------------------------------- 画面を見ている間のプッシュ通知
+
+  /** 画面を見ている間もプッシュ通知を送るか（個人設定）. 送らない設定のときだけ、見ているかをサーバーに知らせる. */
+  private var whileViewing = true
+  private var pushPrefsLoaded = false
+  private var lastViewing: Option[Boolean] = None
+  private var lastViewingAt = 0.0
+
+  private def isViewing: Boolean = dom.document.visibilityState.toString == "visible" && dom.document.hasFocus()
+
+  /** 見ているかが変わったとき・見ている間は30秒ごとに知らせる（サーバーは75秒で見ていない扱いに戻す）. */
+  def reportViewing(): Unit = if (me.v.isDefined && !whileViewing) {
+    val v = isViewing
+    if (!lastViewing.contains(v) || (v && js.Date.now() - lastViewingAt > 30000)) {
+      lastViewing = Some(v)
+      lastViewingAt = js.Date.now()
+      Api.viewing(v)
+    }
+  }
+
+  def setWhileViewing(on: Boolean): Unit = {
+    if (on && !whileViewing && lastViewing.contains(true)) Api.viewing(false)
+    whileViewing = on
+    lastViewing = None
+    reportViewing()
+  }
 
   def askDesktopPermission(): Unit =
     if (
@@ -235,6 +274,10 @@ object Store {
     es.addEventListener("voice-signal", (e: dom.MessageEvent) => Voice.onSignal(e.data.toString))
     stream = Some(es)
     streamWatch = watch
+    if (!pushPrefsLoaded) {
+      pushPrefsLoaded = true
+      Api.get[PushPrefsDto]("/api/me/push-prefs").foreach(p => setWhileViewing(p.whileViewing))
+    }
   }
 
   def startSync(): Unit = {
@@ -246,7 +289,11 @@ object Store {
     )
     dom.document.addEventListener(
       "visibilitychange",
-      (_: dom.Event) => if (dom.document.visibilityState.toString == "visible") poll()
+      (_: dom.Event) => { if (dom.document.visibilityState.toString == "visible") poll(); reportViewing() }
+    )
+    dom.window.setInterval(() => reportViewing(), 10000)
+    List("focus", "blur", "pagehide").foreach(ev =>
+      dom.window.addEventListener(ev, (_: dom.Event) => reportViewing())
     )
   }
 

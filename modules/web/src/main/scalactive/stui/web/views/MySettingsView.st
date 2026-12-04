@@ -17,6 +17,7 @@ case class State(name: RV[String] = RV(""),
                  keyName: RV[String] = RV(""),
                  scopes: RV[List[String]] = RV(List("read", "write")),
                  desktop: RV[Boolean] = RV(Prefs.get("desktop", "on") == "on"),
+                 whileViewing: RV[Boolean] = RV(true),
                  days: RV[String] = RV("90"),
                  created: RV[Option[String]] = RV(None),
                  error: RV[String] = RV(""),
@@ -29,6 +30,7 @@ def mounted(s: State): Unit = {
   pageTitle("個人設定")
   Store.me.v.foreach { m => s.name := m.name; s.tz := m.timezone }
   Api.get[List[NotifyPrefDto]]("/api/me/notify-prefs").foreach(s.prefs := _)
+  Api.get[PushPrefsDto]("/api/me/push-prefs").foreach(p => s.whileViewing := p.whileViewing)
   loadKeys(s)
   loadLinks(s)
   // 連携の許可画面から戻ったとき（?integration=skiwi&result=connected）
@@ -62,6 +64,11 @@ def what(p: String): String = {
     case "skorimako" => s"メッセージに貼った $n のトレース・アラート・ダッシュボードの URL に、あなたの $n の権限で名前と状態を表示します"
     case _           => s"メッセージに貼った $n のページの URL に、あなたの $n の権限でページのタイトルを表示します"
   }
+}
+
+def setWhileViewing(s: State, on: Boolean): Unit = {
+  s.whileViewing := on
+  Toasts.report(Api.put[PushPrefsDto]("/api/me/push-prefs", PushPrefsDto(on).asJson))(p => Store.setWhileViewing(p.whileViewing))
 }
 
 def setDesktop(s: State, on: Boolean): Unit = {
@@ -151,6 +158,7 @@ def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
       <h2>通知</h2>
       <label class="check"><input type="checkbox" :checked="s.desktop.v" @change="setDesktop(s, Dom.checked(event))"> 画面を開いていないとき、デスクトップに通知を出す（この端末）</label>
       <p><PushToggle /></p>
+      <label class="check"><input type="checkbox" :checked="s.whileViewing.v" @change="setWhileViewing(s, Dom.checked(event))"> 画面を見ているときもプッシュ通知を送る（オフにすると、stui の画面を見ている間は、どの端末にもプッシュ通知を送りません）</label>
       <h3>営業時間（プッシュ通知を送る時間）</h3>
       <WorkHoursSettings />
       <p class="muted small">チャンネルごとの通知（すべて・メンションだけ・通知しない・ミュート）は、各チャンネルの ⚙ から変えられます。

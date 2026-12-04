@@ -22,7 +22,7 @@ final case class DeferredPush(id: UUID,
                               tag: Option[String],
                               createdAt: Instant)
 
-/** 営業時間（プッシュ通知を送る時間）と、営業時間外で溜めたプッシュ通知. */
+/** 営業時間（プッシュ通知を送る時間）と、営業時間外で溜めたプッシュ通知、画面を見ている間のプッシュ通知の設定. */
 final class WorkHoursStore(xa: Transactor[IO]) extends TxStore(xa) {
 
   /** 本人の営業時間とタイムゾーン（設定が無ければ WorkHours.Default）. */
@@ -75,4 +75,28 @@ final class WorkHoursStore(xa: Transactor[IO]) extends TxStore(xa) {
   /** 古くなった溜めた通知を消す（営業時間がずっと来ない設定など）. */
   def purge(before: Instant): IO[Int] =
     tx(sql"delete from push_deferred where created_at < $before".update.run)
+
+  // ---------------------------------------------------------------- 画面を見ている間
+
+  def pushPrefs(userId: UUID): IO[PushPrefsDto] =
+    tx(sql"select while_viewing from push_presence where user_id = $userId".query[Boolean].option)
+      .map(v => PushPrefsDto(v.getOrElse(true)))
+
+  def setPushPrefs(userId: UUID, p: PushPrefsDto): IO[Unit] = tx(
+    sql"""insert into push_presence (user_id, while_viewing) values ($userId, ${p.whileViewing})
+          on conflict (user_id) do update set while_viewing = excluded.while_viewing""".update.run.void
+  )
+
+  /** 画面を見ている（seconds 秒後まで）・見ていない. */
+  def setViewing(userId: UUID, viewing: Boolean, seconds: Int): IO[Unit] = tx(
+    sql"""insert into push_presence (user_id, viewing_until)
+          values ($userId, case when $viewing then now() + make_interval(secs => $seconds) end)
+          on conflict (user_id) do update set viewing_until = excluded.viewing_until""".update.run.void
+  )
+
+  /** 今プッシュ通知を控えるか（画面を見ている間は送らない設定で、いま見ている）. */
+  def quietNow(userId: UUID): IO[Boolean] = tx(
+    sql"""select exists (select 1 from push_presence where user_id = $userId
+          and not while_viewing and viewing_until > now())""".query[Boolean].unique
+  )
 }

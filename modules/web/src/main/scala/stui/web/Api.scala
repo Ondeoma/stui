@@ -60,11 +60,17 @@ object Api extends sbirds.web.ApiBase {
   def voiceState(r: VoiceStateReq): Future[Unit] = postUnit("/api/voice/state", r.asJson)
   def voiceSignal(r: VoiceSignalReq): Future[Unit] = postUnit("/api/voice/signal", r.asJson)
 
-  /** 画面を閉じるときに出る（keepalive: ページが消えても送り終える）. */
-  def voiceLeaveKeepalive(conn: UUID): Unit = {
-    val i = init(dom.HttpMethod.POST, Some(VoiceLeaveReq(conn).asJson.noSpaces))
+  /** 画面を閉じるときに出る. */
+  def voiceLeaveKeepalive(conn: UUID): Unit = keepalive("/api/voice/leave", VoiceLeaveReq(conn).asJson)
+
+  /** 画面を見ているかを知らせる（閉じるときにも呼ぶ）. */
+  def viewing(v: Boolean): Unit = keepalive("/api/me/viewing", ViewingReq(v).asJson)
+
+  /** 結果を待たずに送る（keepalive: ページが消えても送り終える）. */
+  private def keepalive(path: String, body: Json): Unit = {
+    val i = init(dom.HttpMethod.POST, Some(body.noSpaces))
     i.keepalive = true
-    dom.fetch("/api/voice/leave", i)
+    dom.fetch(path, i)
     ()
   }
 

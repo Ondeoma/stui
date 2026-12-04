@@ -13,6 +13,7 @@ import scala.concurrent.duration.*
 /**
  * 通知（画面内・メール・プッシュ）。メールは少し待ってから送り、その間に画面で読んだら送らない。
  * プッシュ通知は、本人が営業時間を使っていれば、営業時間外は送らずに溜め、営業時間に入ったら送る（hours）。
+ * 「画面を見ている間は送らない」設定の人が画面を見ているときは送らない（画面の中で知らせるので）。
  */
 final class NotifyService(activity: ActivityStore,
                           cfg: ApiConfig,
@@ -69,8 +70,9 @@ final class NotifyService(activity: ActivityStore,
     hours match {
       case None => p.send(to, m)
       case Some(h) =>
-        (h.get(to), IO.realTimeInstant).flatMapN { case ((w, tz), now) =>
-          if (WorkTime.isOpen(w, WorkTime.zone(tz), now)) p.send(to, m)
+        (h.quietNow(to), h.get(to), IO.realTimeInstant).flatMapN { case (quiet, (w, tz), now) =>
+          if (quiet) IO.unit
+          else if (WorkTime.isOpen(w, WorkTime.zone(tz), now)) p.send(to, m)
           else h.defer(to, Some(nid), m.title, m.body, m.url, m.tag)
         }.handleErrorWith(e => sbirds.observe.Log.report(ErrorCode.NotifyFailed, e.toString, e))
     }
