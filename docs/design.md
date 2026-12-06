@@ -81,7 +81,7 @@ stui はチームのためのコミュニケーションツールです（チャ
 
 ## 4. 認証・認可
 
-- **ログイン**：OIDC（Authorization Code + PKCE）。ID token の `iss`/`aud`/`exp`/`nonce` を検証。開発環境では `DEV_LOGIN=true` で名前だけでログインできる（OIDC と同時には指定できず、https の `PUBLIC_URL` では起動しない）。
+- **ログイン**：OIDC（Authorization Code + PKCE）。ID token の `iss`/`aud`/`exp`/`nonce` を検証。開発環境では `DEV_LOGIN=true` で名前だけでログインできる（OIDC と同時には指定できず、`PUBLIC_URL` が手元か sweka のプレビュー〈`DEPLOY_ENV=preview`〉のときだけ）。
 - **API キー**：`stui_` で始まるランダム値。ハッシュだけを保存。スコープは `read`・`write`・`admin`（管理者だけ）。キーでキーの発行・失効はできない。
 - **チャンネル**：公開チャンネルはログインした人なら誰でも読め、参加できる（投稿・リアクションは参加してから）。非公開チャンネル・DM はメンバー以外には存在を見せない（404）。
   チャンネルの管理者（作った人・管理者にされた人）とシステム管理者が、名前・アーカイブ・メンバーの削除・Webhook を扱える。トピック・説明はメンバーなら誰でも変えられる。
