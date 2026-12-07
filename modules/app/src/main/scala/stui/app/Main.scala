@@ -49,7 +49,7 @@ object Main extends IOApp.Simple {
       // 名前解決の結果を30秒は使い回す。送信の Webhook で、確かめた IP と実際につなぐ IP を同じにする（DNS rebinding を防ぐ）
       _ <- IO(java.security.Security.setProperty("networkaddress.cache.ttl", "30"))
       cfg <- Config.load
-      n <- migrateWithRetry(cfg)
+      n <- Database.migrateWithRetry(cfg.db)
       _ <- sbirds.observe.Log.println(s"[stui] database migrated ($n migration(s) applied); node ${cfg.nodeId}")
       _ <- (for {
         _ <- Telemetry.resource("stui", version, runtime)
@@ -151,15 +151,6 @@ object Main extends IOApp.Simple {
         _ <- Resource.eval(sbirds.observe.Log.println(s"[stui] listening on :${cfg.port} (${cfg.api.publicUrl})"))
       } yield ()).useForever
     } yield ()
-
-  /** DB（Patroni のプライマリ）が使えるまで待ってからマイグレーションする。複数ノード同時起動でも Flyway のロックで1回だけ適用される。 */
-  private def migrateWithRetry(cfg: AppConfig, attempt: Int = 1): IO[Int] =
-    Database.migrate(cfg.db).handleErrorWith { e =>
-      if attempt >= 60 then IO.raiseError(e)
-      else
-        sbirds.observe.Log.println(s"[stui] database not ready (${e.getMessage.take(120)}); retry $attempt/60") *>
-          IO.sleep(2.seconds) *> migrateWithRetry(cfg, attempt + 1)
-    }
 
   /** DB から定期的に読むメトリクス（skorimako のダッシュボード・アラート用）。 */
   private def gauges(xa: doobie.Transactor[IO]): Resource[IO, Unit] = {
