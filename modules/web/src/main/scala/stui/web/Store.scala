@@ -161,25 +161,31 @@ object Store {
   def poll(): Unit = if (me.v.isDefined && !polling) {
     polling = true
     lastPoll = js.Date.now()
-    Api.changes(since, gaps.keys.toList.sorted, viewing.filterNot(i => channel(i).exists(_.member))).onComplete { r =>
+    // 最初は今の最新の番号を読み位置にする（since=0 で問い合わせると、古い順に 500 件を読み、その最後の番号を読み位置にしてしまい、
+    // 次の問い合わせで古い変更を新しい変更として受け取る）
+    if (since == 0L) Api.latestEvent().onComplete { r =>
       polling = false
-      r.foreach { c =>
-        val now = js.Date.now()
-        gaps = c.gaps.getOrElse(Nil).map(id => id -> gaps.getOrElse(id, now + ChangesGap.GraceMillis)).toMap
-          .filter(_._2 > now)
-        if (since == 0L) since = c.latest
-        else if (c.events.nonEmpty) {
-          since = c.latest
-          eventSeq += 1
-          events := ((eventSeq, c.events))
-          if (c.events.exists(e => e.kind != EventKind.ReactionChanged && e.kind != EventKind.VoiceChanged))
-            reloadChannels()
-          if (c.events.exists(_.kind == EventKind.VoiceChanged)) Voice.reload()
-          if (c.events.exists(e => (e.kind == EventKind.MemberJoined || e.kind == EventKind.MemberLeft)))
-            memberCache = Map.empty
-        } else since = c.latest
-      }
+      r.foreach(l => since = l)
     }
+    else
+      Api.changes(since, gaps.keys.toList.sorted, viewing.filterNot(i => channel(i).exists(_.member))).onComplete { r =>
+        polling = false
+        r.foreach { c =>
+          val now = js.Date.now()
+          gaps = c.gaps.getOrElse(Nil).map(id => id -> gaps.getOrElse(id, now + ChangesGap.GraceMillis)).toMap
+            .filter(_._2 > now)
+          if (c.events.nonEmpty) {
+            since = c.latest
+            eventSeq += 1
+            events := ((eventSeq, c.events))
+            if (c.events.exists(e => e.kind != EventKind.ReactionChanged && e.kind != EventKind.VoiceChanged))
+              reloadChannels()
+            if (c.events.exists(_.kind == EventKind.VoiceChanged)) Voice.reload()
+            if (c.events.exists(e => (e.kind == EventKind.MemberJoined || e.kind == EventKind.MemberLeft)))
+              memberCache = Map.empty
+          } else since = c.latest
+        }
+      }
     Api.unread().foreach { u =>
       if (u.unread > unread.v.unread) desktopNotify()
       if (u != unread.v) unread := u

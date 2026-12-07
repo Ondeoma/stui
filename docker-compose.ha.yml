@@ -79,3 +79,9 @@ services:
   mail:
     image: axllent/mailpit:v1.27
     ports: ["8028:8025"]
+
+# 試験のネットワークのアドレスを決めておく（Docker の既定のアドレスの枠を使い切っていても作れるように. skereru は 10.89.80.0/24）
+networks:
+  default:
+    ipam:
+      config: [{ subnet: 10.89.81.0/24 }]
