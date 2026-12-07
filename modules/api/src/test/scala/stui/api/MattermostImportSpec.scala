@@ -5,12 +5,10 @@ import cats.syntax.all.*
 import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
-import fs2.Stream
-import fs2.io.file.Path as FPath
 import munit.CatsEffectSuite
 import stui.core.*
 import stui.db.*
-import sbirds.storage.{BlobMeta, BlobStore}
+import sbirds.storage.MemoryBlobStore
 
 import java.nio.file.Files
 import java.util.UUID
@@ -20,17 +18,6 @@ import java.util.UUID
  * DB を使う。TEST_DATABASE_URL がなければ飛ばす（例: jdbc:postgresql://localhost:54379/stui_test）。
  */
 class MattermostImportSpec extends ApiDbSuite {
-
-  /** S3 の代わり（メモリに持つ）。 */
-  private final class MemBlobs extends BlobStore {
-    val data = scala.collection.concurrent.TrieMap.empty[String, Array[Byte]]
-    def put(key: String, file: FPath, contentType: String): IO[Unit] =
-      IO.blocking(data.update(key, Files.readAllBytes(file.toNioPath)))
-    def get(key: String): IO[Option[(BlobMeta, Stream[IO, Byte])]] =
-      IO(data.get(key).map(b => (BlobMeta("application/octet-stream", b.length.toLong), Stream.emits(b.toSeq))))
-    def delete(key: String): IO[Unit] = IO(data.remove(key)).void
-    def copy(from: String, to: String): IO[Boolean] = IO(data.get(from).fold(false)(b => { data.update(to, b); true }))
-  }
 
   private val ddl = List(
     "create table teams (id text, name text, displayname text, deleteat bigint default 0)",
@@ -67,7 +54,7 @@ class MattermostImportSpec extends ApiDbSuite {
         None
       )
       val dir = Files.createTempDirectory("mm-files")
-      val blobs = new MemBlobs
+      val blobs = new MemoryBlobStore
       val users = new UserStore(xa)
       val logs = List.newBuilder[String]
       def importer = new MattermostImporter(
@@ -216,7 +203,7 @@ class MattermostImportSpec extends ApiDbSuite {
           String,
           String
         )].unique.transact(xa)
-        _ = assertEquals(new String(blobs.data(att._1), "UTF-8"), "メモの中身")
+        _ = assertEquals(new String(blobs.bytes(att._1).get, "UTF-8"), "メモの中身")
         _ = assertEquals(att._2, "memo.txt")
         emoji <- sql"select count(*) from custom_emoji where name = ${s"partyparrot$r"}".query[Int].unique.transact(xa)
         _ = assertEquals(emoji, 1)
