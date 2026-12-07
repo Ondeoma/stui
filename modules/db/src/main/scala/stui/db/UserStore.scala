@@ -47,6 +47,21 @@ final class UserStore(xa: Transactor[IO]) extends TxStore(xa) {
           returning id, sub, name, email, avatar_url, is_admin, disabled, timezone, is_bot""".query[User].unique
   )
 
+  /**
+   * まだログインしたことのない IdP の利用者を、メンション・チャンネルのメンバーなどの候補に出せるよう先に登録する（すでにあれば何もしない）。
+   * ログインしたときに upsert が名前・アイコン・最後のログインを入れる。IdP（sruru）が返すのは確かめ済みのメールアドレスだけなので、
+   * あれば email_verified にする（Mattermost の取り込みで、ログイン後と同じくメールアドレスで履歴を結び付けられるように）。
+   * Mattermost から取り込んだ同じメールアドレスの人（まだ誰もログインしていない）がいれば登録しない
+   * （その人が候補に出て、ログインしたときに upsert がその人のアカウントとして引き継ぐ）。
+   */
+  def preRegister(sub: String, name: String, email: Option[String]): IO[Unit] = tx(
+    sql"""insert into app_user (id, sub, name, email, email_verified)
+          select ${UUID.randomUUID()}, $sub, $name, $email, ${email.isDefined}
+          where not exists(select 1 from app_user where sub like ${Mattermost.SubPrefix + "%"}
+                             and lower(email) = lower($email) and not is_bot)
+          on conflict (sub) do nothing""".update.run
+  ).void
+
   /** ボット（Webhook・連携サービス・リマインダーの発言者）。sub は bot:<名前>。なければ作る。 */
   def bot(sub: String, name: String, avatar: Option[String] = None): IO[User] = tx(
     sql"""insert into app_user (id, sub, name, avatar_url, is_bot) values (${UUID.randomUUID()}, $sub, $name, $avatar, true)

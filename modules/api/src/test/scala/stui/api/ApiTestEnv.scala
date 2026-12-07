@@ -55,7 +55,16 @@ final class ApiTestEnv(xa: doobie.Transactor[IO]) {
   )
   val rest: HttpRoutes[IO] =
     new AuthRoutes(None, users, channels, activity, sess, access, api).routes <+>
-      new UserRoutes(users, channels, activity, None, new EmojiStore(xa), sess, access).routes <+>
+      new UserRoutes(
+        users,
+        channels,
+        activity,
+        None,
+        new EmojiStore(xa),
+        sbirds.auth.IdpDirectory.none,
+        sess,
+        access
+      ).routes <+>
       new AgentRoutes(users, channels, chat, activity, sess, access).routes <+>
       new ChannelRoutes(
         channels,

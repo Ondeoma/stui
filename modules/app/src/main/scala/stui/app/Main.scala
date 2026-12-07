@@ -12,7 +12,7 @@ import org.http4s.ember.server.EmberServerBuilder
 import sbirds.http.{Errors, Health, Spa}
 import stui.core.ErrorCode
 import stui.api.*
-import sbirds.auth.{OidcClient, OidcConfig}
+import sbirds.auth.{IdpDirectory, OidcClient, OidcConfig}
 import stui.auth.SecretBox
 import stui.db.*
 import sbirds.mail.{SmtpConfig, SmtpMailer}
@@ -103,7 +103,16 @@ object Main extends IOApp.Simple {
           // ロードバランサー用のヘルスチェック。DB（プライマリ）に書けない状態なら 503
           Health.routes(Database.isPrimary(xa), s"ok ${cfg.nodeId}", errorDetail = true) <+>
             new AuthRoutes(oidc, users, channels, activity, sess, access, cfg.api).routes <+>
-            new UserRoutes(users, channels, activity, blobs, emojis, sess, access).routes <+>
+            new UserRoutes(
+              users,
+              channels,
+              activity,
+              blobs,
+              emojis,
+              new IdpDirectory(http, cfg.oidc),
+              sess,
+              access
+            ).routes <+>
             new WorkHoursRoutes(workHours, sess, access).routes <+>
             new AgentRoutes(users, channels, chat, activity, sess, access).routes <+>
             new ChannelRoutes(channels, messages, users, activity, chat, voice, sess, access).routes <+>

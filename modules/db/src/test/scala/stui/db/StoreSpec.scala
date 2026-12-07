@@ -62,6 +62,26 @@ class StoreSpec extends CatsEffectSuite {
     st.messages.insert(NewMessage(c, root, false, u, "user", "web", doc, RichText.toPlain(doc), Json.obj()))
   }
 
+  withDb("IdP の利用者を先に登録すると候補に出て、ログインしたときに同じ利用者になる") { st =>
+    val sub = s"test:${UUID.randomUUID()}"
+    val name = uniq("先に登録")
+    val mail = s"${UUID.randomUUID()}@example.com"
+    for {
+      _ <- st.users.preRegister(sub, name, Some(mail))
+      _ <- st.users.preRegister(sub, "別の名前", None) // すでにあれば何もしない
+      found <- st.users.list(Some(name), includeDisabled = false)
+      _ = assertEquals(found.map(u => (u.name, u.email)), List((name, Some(mail))))
+      u <- st.users.upsert(sub, name, Some(mail), None, emailVerified = true)
+      _ = assertEquals(u.id, found.head.id)
+      // Mattermost から取り込んだ同じメールアドレスの人がいれば登録せず、ログインしたときにその人を引き継ぐ
+      mm <- st.users.upsert(Mattermost.SubPrefix + UUID.randomUUID(), uniq("取り込み"), Some(s"MM-$mail"), None)
+      sub2 = s"test:${UUID.randomUUID()}"
+      _ <- st.users.preRegister(sub2, uniq("先に登録"), Some(s"mm-$mail"))
+      again <- st.users.upsert(sub2, mm.name, Some(s"mm-$mail"), None, emailVerified = true)
+      _ = assertEquals(again.id, mm.id)
+    } yield ()
+  }
+
   withDb("チャンネルの作成・名前の重複・参加と未読の数") { st =>
     for {
       a <- user(st, "山田 太郎")
