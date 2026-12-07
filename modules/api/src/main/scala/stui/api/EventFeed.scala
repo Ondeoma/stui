@@ -4,10 +4,10 @@ import cats.effect.*
 import cats.syntax.all.*
 import fs2.Stream
 import cats.effect.std.Queue
+import sbirds.db.{GapCursor, SeenWindow}
 import stui.core.*
 import stui.db.*
 
-import java.time.Instant
 import java.util.UUID
 import scala.concurrent.duration.*
 
@@ -16,6 +16,8 @@ import scala.concurrent.duration.*
  * （ノードどうしの連絡は不要。DB がどのノードの変更も持っているため）。
  * 接続ごとに上限付きのキューを持ち、あふれたら捨てる（受け取らない接続があっても、ほかの人への配信を止めない。
  * 画面は次の知らせで /api/changes から追いつく）。ユーザーごとの接続数にも上限がある。
+ * 別のノードの書き込みが番号の順にコミットされるとは限らないので、変更履歴は読み位置（GapCursor）のすき間も読み直し、
+ * 通知は直近の NotifyWindow の間のものを読み直して、初めてのものだけを配る（取りこぼさない）。
  */
 final class EventFeed private (messages: MessageStore,
                                activity: ActivityStore,
@@ -25,24 +27,32 @@ final class EventFeed private (messages: MessageStore,
 
   private val MaxPerUser = 20
 
+  /** 通知を読み直す窓（これより長くかかったトランザクションの通知は、画面の定期の読み直しで追いつく）。 */
+  private val NotifyWindow = 60.seconds
+
   private def publish(item: FeedItem): IO[Unit] = subs.get.flatMap(_.values.toList.traverse_(_.tryOffer(item)))
 
   def loop: IO[Nothing] =
-    (messages.latestEvent, IO.realTimeInstant).tupled.flatMap {
-      (start, now) =>
-        def step(last: Long, since: Instant): IO[(Long, Instant)] =
-          for {
-            evs <- messages.eventsAfter(last)
-            _ <- evs.traverse_((id, c, u) => publish(FeedItem.Changed(c, id, u)))
-            ns <- activity.notifiedSince(since)
-            _ <- ns.traverse_((u, _) => publish(FeedItem.Notified(u)))
-          } yield (evs.lastOption.fold(last)(_._1), (since :: ns.map(_._2)).max)
-        def go(last: Long, since: Instant): IO[Nothing] =
-          IO.sleep(500.millis) *> step(last, since).handleErrorWith(e =>
-            sbirds.observe.Log.report(ErrorCode.EventFeedFailed, e.toString, e).as((last, since))
-          )
-            .flatMap((l, s) => go(l, s))
-        go(start, now)
+    messages.latestEvent.flatMap { start =>
+      def step(cursor: GapCursor, notified: SeenWindow[UUID]): IO[(GapCursor, SeenWindow[UUID])] =
+        for {
+          evs <- messages.eventsAfter(cursor.last, cursor.pending)
+          now <- IO.realTime.map(_.toMillis)
+          (nextCursor, fresh) = cursor.advance(evs.map(_._1), now)
+          _ <- evs.filter(e => fresh.contains(e._1)).traverse_((id, c, u) => publish(FeedItem.Changed(c, id, u)))
+          ns <- activity.notifiedWithin(NotifyWindow)
+          (nextNotified, freshNs) = notified.advance(ns.map(_._1), now)
+          _ <- ns.filter(n => freshNs.contains(n._1)).map(_._2).distinct.traverse_(u => publish(FeedItem.Notified(u)))
+        } yield (nextCursor, nextNotified)
+      def go(cursor: GapCursor, notified: SeenWindow[UUID]): IO[Nothing] =
+        IO.sleep(500.millis) *> step(cursor, notified).handleErrorWith(e =>
+          sbirds.observe.Log.report(ErrorCode.EventFeedFailed, e.toString, e).as((cursor, notified))
+        )
+          .flatMap((c, n) => go(c, n))
+      // 起動前の通知は配らない（窓の中にあるものを配り済みにしておく）
+      (activity.notifiedWithin(NotifyWindow), IO.realTime.map(_.toMillis)).flatMapN((ns, now) =>
+        go(GapCursor(start), SeenWindow[UUID](NotifyWindow.toMillis).advance(ns.map(_._1), now)._1)
+      )
     }
 
   /**

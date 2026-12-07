@@ -475,26 +475,54 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
 
   def latestEvent: IO[Long] = tx(sql"select coalesce(max(id), 0) from chat_event".query[Long].unique)
 
-  /** 新しい変更（ノードの配信用。チャンネルと、メンバーの変更の対象）。 */
-  def eventsAfter(id: Long): IO[List[(Long, UUID, Option[UUID])]] =
-    tx(sql"select id, channel_id, user_id from chat_event where id > $id order by id limit 1000".query[(
-      Long,
-      UUID,
-      Option[UUID]
-    )].to[List])
+  /**
+   * id より後の変更と、番号が gaps のもの（読み位置 GapCursor のすき間. 後からコミットされた行）（ノードの配信用。
+   * チャンネルと、メンバーの変更の対象）。
+   */
+  def eventsAfter(id: Long, gaps: List[Long] = Nil): IO[List[(Long, UUID, Option[UUID])]] =
+    tx(sql"""select id, channel_id, user_id from chat_event where id > $id or id = any(${gaps.toArray})
+             order by id limit 1000""".query[(Long, UUID, Option[UUID])].to[List])
 
-  /** 自分に関係のある変更（参加しているチャンネル・見ている公開チャンネル・自分のメンバーの変更）。 */
-  def changes(userId: UUID, since: Long, watch: Option[UUID]): IO[ChangesDto] = tx(
+  /**
+   * 自分に関係のある変更（参加しているチャンネル・見ている公開チャンネル・自分のメンバーの変更）。
+   * since より後の変更と、番号が gaps のもの（前の応答の gaps. 読んだ時点ではまだコミットされていなかった番号）を返す。
+   * 応答の gaps は、(since, latest] と要求の gaps のうち、まだ見えない番号（画面は ChangesGap.GraceMillis の間、次の要求で送り返す）。
+   * 番号はコミットの順に並ぶとは限らない（別のノード・トランザクションの小さい番号の行が後からコミットされる）ので、
+   * latest だけを読み位置にすると取りこぼす。
+   */
+  def changes(userId: UUID, since: Long, watch: Option[UUID], gaps: List[Long] = Nil): IO[ChangesDto] = tx(
     for {
+      // 変更とすき間を 1 つの時点の見え方で読む（2 つの読み取りの間にコミットされた行を、どちらからも漏らさない）
+      _ <- sql"set transaction isolation level repeatable read".update.run
+      asked = gaps.take(ChangesGap.MaxGaps)
       evs <- sql"""select e.id, e.channel_id, e.kind, e.message_id, e.root_id, e.actor_id, e.user_id from chat_event e
-                   where e.id > $since and (e.user_id = $userId
+                   where (e.id > $since or e.id = any(${asked.toArray})) and (e.user_id = $userId
                      or exists(select 1 from channel_member cm where cm.channel_id = e.channel_id and cm.user_id = $userId)
                      or (e.channel_id = $watch and exists(select 1 from channel c where c.id = e.channel_id and c.kind = 'public')))
                    order by e.id limit 500""".query[ChatEventDto].to[List]
       latest <- if evs.size >= 500 then evs.last.id.pure[ConnectionIO]
       else sql"select coalesce(max(id), 0) from chat_event".query[Long].unique
-    } yield ChangesDto(evs, math.max(latest, since))
+      top = math.max(latest, since)
+      missing <- missingEvents(since, top, asked)
+    } yield ChangesDto(evs, top, Some(missing))
   )
+
+  /**
+   * まだ見えない変更の番号（大きい順に ChangesGap.MaxGaps まで. 返すときは小さい順）: 要求の gaps のうちまだ無いものと、(since, top] のすき間。
+   * すき間は、直後の行が GraceMillis より前のもの（チャンネルの削除で消えた行など、もう埋まらない番号）と、
+   * top から MaxScan より前の番号（久しぶりの要求）は数えない。
+   */
+  private def missingEvents(since: Long, top: Long, asked: List[Long]): ConnectionIO[List[Long]] = {
+    val lo = math.max(since, top - ChangesGap.MaxScan)
+    val graceMs = ChangesGap.GraceMillis
+    sql"""select g from unnest(${asked.toArray}) g where not exists(select 1 from chat_event e where e.id = g)
+          union
+          select g from (
+            select id, at, coalesce(lag(id) over (order by id), $lo) as prev from chat_event where id > $lo and id <= $top
+          ) x, generate_series(x.prev + 1, x.id - 1) g
+          where x.id - x.prev > 1 and x.at > now() - make_interval(secs => $graceMs / 1000.0)
+          order by 1 desc limit ${ChangesGap.MaxGaps}""".query[Long].to[List].map(_.sorted)
+  }
 
   def purgeEvents(days: Int): IO[Int] =
     tx(sql"delete from chat_event where at < now() - make_interval(days => $days)".update.run)

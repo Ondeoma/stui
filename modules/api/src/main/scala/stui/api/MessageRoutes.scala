@@ -235,7 +235,9 @@ final class MessageRoutes(messages: MessageStore,
       messages.changes(
         s.user.id,
         param(req, "since").flatMap(_.toLongOption).getOrElse(0L),
-        param(req, "watch").flatMap(uuidOpt)
+        param(req, "watch").flatMap(uuidOpt),
+        // 前の応答の gaps（古い画面は送らない）
+        param(req, "gaps").toList.flatMap(_.split(',').toList.flatMap(_.toLongOption)).take(ChangesGap.MaxGaps)
       )
         .flatMap(Ok(_))
     )

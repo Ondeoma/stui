@@ -12,6 +12,7 @@ import stui.shared.*
 
 import java.time.Instant
 import java.util.UUID
+import scala.concurrent.duration.FiniteDuration
 
 /** 送信待ちのメール。 */
 final case class MailRow(id: UUID,
@@ -117,12 +118,14 @@ final class ActivityStore(xa: Transactor[IO]) extends TxStore(xa) {
           where n.user_id = $userId and n.read_at is null and m.id = n.message_id and (m.id = $rootId or m.root_id = $rootId)""".update.run.void
   )
 
-  /** since より後に通知を受けた人（画面への知らせ）。 */
-  def notifiedSince(since: Instant): IO[List[(UUID, Instant)]] =
-    tx(sql"select user_id, max(at) from notification where at > $since group by user_id".query[(
+  /** この window の間に作られた通知（通知の番号, ユーザー）。画面への知らせ。時刻は DB の時計で比べる（ノードの時計のずれに左右されない）。 */
+  def notifiedWithin(window: FiniteDuration): IO[List[(UUID, UUID)]] = {
+    val ms = window.toMillis
+    tx(sql"select id, user_id from notification where at > now() - make_interval(secs => $ms / 1000.0)".query[(
       UUID,
-      Instant
+      UUID
     )].to[List])
+  }
 
   def purgeOld(days: Int): IO[Int] =
     tx(sql"delete from notification where at < now() - make_interval(days => $days)".update.run)

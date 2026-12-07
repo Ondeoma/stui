@@ -112,8 +112,12 @@ object Api extends sbirds.web.ApiBase {
     putUnit(s"/api/channels/$id/draft" + query("rootId" -> root.map(_.toString)), Json.obj("body" -> body))
   def deleteDraft(id: UUID, root: Option[UUID]): Future[Unit] =
     delete(s"/api/channels/$id/draft" + query("rootId" -> root.map(_.toString)))
-  def changes(since: Long, watch: Option[UUID]): Future[ChangesDto] =
-    get[ChangesDto]("/api/changes" + query("since" -> Some(since.toString), "watch" -> watch.map(_.toString)))
+  def changes(since: Long, gaps: List[Long], watch: Option[UUID]): Future[ChangesDto] =
+    get[ChangesDto]("/api/changes" + query(
+      "since" -> Some(since.toString),
+      "gaps" -> Option.when(gaps.nonEmpty)(gaps.mkString(",")),
+      "watch" -> watch.map(_.toString)
+    ))
   def latestEvent(): Future[Long] = get[Json]("/api/changes/latest").map(_.hcursor.get[Long]("latest").getOrElse(0L))
   def meeting(id: UUID, name: Option[String], root: Option[UUID]): Future[MessageDto] =
     post[MessageDto](s"/api/channels/$id/meeting", MeetingReq(name, root).asJson.dropNullValues)

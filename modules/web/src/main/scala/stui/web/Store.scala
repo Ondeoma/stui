@@ -32,7 +32,12 @@ object Store {
   /** 開いているダイアログ（チャンネルの作成・DM の作成）. */
   val dialog: RV[String] = RV("")
 
+  /**
+   * 変更の読み位置: since より後と、まだ見えない番号 gaps（番号 → 忘れる時刻）. 番号はコミットの順に並ぶとは限らないので、
+   * サーバーが返した gaps を ChangesGap.GraceMillis の間、次の要求で送り返す（後からコミットされた変更を取りこぼさない）.
+   */
   private var since: Long = 0L
+  private var gaps: Map[Long, Double] = Map.empty
   private var eventSeq = 0
 
   /** 表示中のチャンネル（参加していない公開チャンネルの変更も受け取るため）. */
@@ -156,9 +161,12 @@ object Store {
   def poll(): Unit = if (me.v.isDefined && !polling) {
     polling = true
     lastPoll = js.Date.now()
-    Api.changes(since, viewing.filterNot(i => channel(i).exists(_.member))).onComplete { r =>
+    Api.changes(since, gaps.keys.toList.sorted, viewing.filterNot(i => channel(i).exists(_.member))).onComplete { r =>
       polling = false
       r.foreach { c =>
+        val now = js.Date.now()
+        gaps = c.gaps.getOrElse(Nil).map(id => id -> gaps.getOrElse(id, now + ChangesGap.GraceMillis)).toMap
+          .filter(_._2 > now)
         if (since == 0L) since = c.latest
         else if (c.events.nonEmpty) {
           since = c.latest
@@ -283,8 +291,16 @@ object Store {
   def startSync(): Unit = {
     // SSE でつながっている間は、念のため60秒ごとにだけ確認する
     dom.window.setInterval(
-      () =>
-        if (dom.document.visibilityState.toString == "visible" && (!live || js.Date.now() - lastPoll > 60000)) poll(),
+      () => {
+        // サーバーに断られて（503・429 など）ブラウザがつなぎ直すのをやめた SSE は、作り直す
+        if (stream.exists(_.readyState == dom.EventSource.CLOSED)) { stream = None; connect() }
+        // まだ見えない番号があれば、知らせを待たずに読み直す（別のノードの変更が後からコミットされた分）
+        if (
+          dom.document.visibilityState.toString == "visible" &&
+          (!live || gaps.nonEmpty || js.Date.now() - lastPoll > 60000)
+        )
+          poll()
+      },
       10000
     )
     dom.document.addEventListener(

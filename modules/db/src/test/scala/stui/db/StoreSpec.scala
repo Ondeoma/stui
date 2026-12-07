@@ -3,6 +3,7 @@ package stui.db
 import sbirds.db.*
 import cats.effect.*
 import cats.syntax.all.*
+import doobie.implicits.*
 import io.circe.Json
 import munit.CatsEffectSuite
 import stui.core.*
@@ -271,6 +272,45 @@ class StoreSpec extends CatsEffectSuite {
       cb <- st.messages.changes(b.id, since, None)
       _ = assert(ca.events.exists(_.messageId.contains(m.id)))
       _ = assert(!cb.events.exists(_.channelId == c.id))
+    } yield ()
+  }
+
+  withDb("変更履歴: 小さい番号の変更が後からコミットされても、すき間（gaps）から読み直して返す") { st =>
+    for {
+      a <- user(st, "すき間 A")
+      c <- st.channels.create(uniq("すき間"), ChannelKind.Private, "", "", a.id, Nil).map(_.toOption.get)
+      since <- st.messages.latestEvent
+      // 別のノードのトランザクション: 番号は先に取るが、コミットは後（コミットを待たせる）
+      gate <- Deferred[IO, Unit]
+      lateId <- Deferred[IO, Long]
+      late <- doobie.WeakAsync.liftK[IO, doobie.ConnectionIO].use(lift =>
+        st.messages.event(c.id, "channel.updated", None, None, Some(a.id)).flatMap(id =>
+          lift(lateId.complete(id) *> gate.get).as(id)
+        ).transact(xaFixture())
+      ).start
+      lid <- lateId.get
+      eid <- st.messages.eventIO(c.id, "channel.updated", actor = Some(a.id))
+      // 画面の読み位置: 後の番号は見えるが、小さい番号はまだ見えない（gaps で返る）
+      c1 <- st.messages.changes(a.id, since, None)
+      _ = assert(c1.events.exists(_.id == eid) && !c1.events.exists(_.id == lid))
+      _ = assert(c1.latest >= eid)
+      _ = assert(c1.gaps.getOrElse(Nil).contains(lid), c1.gaps)
+      // ノードの配信の読み位置（GapCursor）も同じ
+      evs1 <- st.messages.eventsAfter(since)
+      (cur1, fresh1) = GapCursor(since).advance(evs1.map(_._1), 0L)
+      _ = assert(fresh1.contains(eid) && cur1.pending.contains(lid), cur1.pending)
+      _ <- gate.complete(()) *> late.joinWithNever
+      // コミットされたら、送り返した gaps から読み直して返す. もう gaps には残らない
+      c2 <- st.messages.changes(a.id, c1.latest, None, c1.gaps.getOrElse(Nil))
+      _ = assertEquals(c2.events.map(_.id), List(lid))
+      _ = assert(!c2.gaps.getOrElse(Nil).contains(lid), c2.gaps)
+      evs2 <- st.messages.eventsAfter(cur1.last, cur1.pending)
+      (_, fresh2) = cur1.advance(evs2.map(_._1), 1L)
+      _ = assertEquals(fresh2, Set(lid))
+      // 通知は直近の窓のものを読み直す
+      nid <- st.activity.notify(a.id, "app", None, None, None, "t", "")
+      ns <- st.activity.notifiedWithin(scala.concurrent.duration.Duration(1, "minute"))
+      _ = assert(ns.contains((nid, a.id)))
     } yield ()
   }
 

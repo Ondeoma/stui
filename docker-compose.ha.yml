@@ -22,6 +22,7 @@ x-app: &app
     DATABASE_USER: stui
     DATABASE_PASSWORD: stui
     DEV_LOGIN: "true"
+    BIND_HOST: 0.0.0.0     # 開発用のログインでは既定で 127.0.0.1 になるので、ロードバランサーから届くようにする
     APP_SECRET: ha-test-app-secret-0123456789
     PUBLIC_URL: http://localhost:8099
     ADMIN_GROUPS: stui-admins

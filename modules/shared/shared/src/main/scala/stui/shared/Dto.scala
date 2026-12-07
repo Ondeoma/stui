@@ -617,7 +617,25 @@ final case class ChatEventDto(id: Long,
                               actorId: Option[UUID],
                               userId: Option[UUID]) derives Encoder.AsObject, Decoder
 
-final case class ChangesDto(events: List[ChatEventDto], latest: Long) derives Encoder.AsObject, Decoder
+/**
+ * /api/changes の応答. latest: 次の since. gaps: まだ見えない番号（後からコミットされうる. 画面は ChangesGap.GraceMillis の間、
+ * 次の要求の gaps で送り返す）. 古いサーバーは gaps を返さない（None）.
+ */
+final case class ChangesDto(events: List[ChatEventDto], latest: Long, gaps: Option[List[Long]] = None)
+  derives Encoder.AsObject, Decoder
+
+/** /api/changes の読み位置のすき間（番号はコミットの順に並ぶとは限らないので、見えなかった番号をしばらく読み直す）. */
+object ChangesGap {
+
+  /** すき間を読み直す時間（これより長くかかったトランザクションの変更は、画面の定期の読み直しの対象外）. */
+  val GraceMillis: Long = 30_000L
+
+  /** 1 回に扱うすき間の数の上限（要求の URL を長くしない）. */
+  val MaxGaps: Int = 200
+
+  /** すき間を探す範囲（latest からこれより前の番号は探さない. 久しぶりの要求を重くしない）. */
+  val MaxScan: Long = 10_000L
+}
 
 // ------------------------------------------------------------------ リマインダー・定期メッセージ
 
