@@ -17,7 +17,7 @@ final class AuthRoutes(oidc: Option[OidcClient],
                        channels: ChannelStore,
                        activity: ActivityStore,
                        val sessions: SessionAuth,
-                       val access: Access2,
+                       val access: ChannelAccess,
                        cfg: ApiConfig) extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {

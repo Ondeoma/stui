@@ -80,8 +80,7 @@ final class ActivityStore(xa: Transactor[IO]) extends TxStore(xa) {
       for {
         items <-
         (notifSelect ++
-          fr"""where n.user_id = $userId and (n.channel_id is null or c.kind = 'public'
-                    or exists(select 1 from channel_member cm where cm.channel_id = n.channel_id and cm.user_id = $userId))""" ++
+          fr"where n.user_id = $userId and (n.channel_id is null or" ++ ChannelStore.visibleTo(userId) ++ fr")" ++
           (if kinds.isEmpty then Fragment.empty else fr"and n.kind = any(${kinds.toArray})") ++
           (if unreadOnly then fr"and n.read_at is null" else Fragment.empty) ++
           before.fold(
@@ -177,12 +176,14 @@ final class ActivityStore(xa: Transactor[IO]) extends TxStore(xa) {
   def notificationRead(id: UUID): IO[Boolean] =
     tx(sql"select coalesce((select read_at is not null from notification where id = $id), true)".query[Boolean].unique)
 
-  /** メールを送ってよいか（ユーザーが有効で、その種類のメールを止めていない）。宛先のアドレスを返す。 */
-  def mailTarget(userId: UUID, kind: Option[String]): IO[Option[(String, String)]] = tx(
+  /**
+   * メールを送ってよいか（ユーザーが有効で、その通知の種類のメールを止めていない）。宛先のアドレスを返す。
+   * 種類は、メールの元の通知（notification.kind）で見る。
+   */
+  def mailTarget(userId: UUID, notificationId: Option[UUID]): IO[Option[(String, String)]] = tx(
     sql"""select u.email, u.name from app_user u where u.id = $userId and not u.disabled and not u.is_bot and u.email is not null
-          and not exists(select 1 from notify_pref p where p.user_id = u.id and p.kind = ${kind.getOrElse(
-        ""
-      )} and not p.email)"""
+          and not exists(select 1 from notify_pref p join notification n on n.kind = p.kind
+                         where n.id = $notificationId and p.user_id = u.id and not p.email)"""
       .query[(String, String)].option
   )
 

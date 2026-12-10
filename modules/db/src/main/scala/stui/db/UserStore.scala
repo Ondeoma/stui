@@ -270,6 +270,10 @@ final class UserStore(xa: Transactor[IO]) extends TxStore(xa) {
     )
   )
 
+  /** OAuth の連携で発行したキーに、使わなかったときの期限を付ける。 */
+  def expireKeyAfterIdle(id: UUID, now: Instant): IO[Unit] =
+    tx(sql"update api_key set expires_at = ${now.plus(UserStore.OAuthKeyIdle)} where id = $id".update.run.void)
+
   /** 有効なキー。最終使用日時は1分単位で記録する。 */
   def findKey(hash: Array[Byte], now: Instant): IO[Option[(User, List[Group], UUID, List[String], Option[String])]] =
     tx(
@@ -279,11 +283,21 @@ final class UserStore(xa: Transactor[IO]) extends TxStore(xa) {
           case None => none.pure[ConnectionIO]
           case Some((kid, uid, scopes, client)) =>
             for {
-              _ <-
-                sql"update api_key set last_used_at = $now where id = $kid and (last_used_at is null or last_used_at < $now - interval '1 minute')".update.run
+              // OAuth の連携のキーは、使うたびに期限を延ばす（使われなくなった連携は UserStore.OAuthKeyIdle で切れる）
+              _ <- sql"""update api_key set last_used_at = $now,
+                            expires_at = case when oauth_client is null then expires_at else ${now.plus(
+                  UserStore.OAuthKeyIdle
+                )} end
+                          where id = $kid and (last_used_at is null or last_used_at < $now - interval '1 minute')""".update.run
               u <- findC(uid)
               gs <- groupsOf(uid)
             } yield u.map(x => (x, gs, kid, scopes, client))
         }
     )
+}
+
+object UserStore {
+
+  /** OAuth の連携で発行したキーは、最後に使ってからこの期間で失効する。 */
+  val OAuthKeyIdle: java.time.Duration = java.time.Duration.ofDays(90)
 }

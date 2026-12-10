@@ -13,20 +13,17 @@ import stui.db.*
 import stui.shared.*
 
 import cats.syntax.all.*
-import org.http4s.headers.`Content-Type`
 import sbirds.storage.BlobStore
 
 import java.util.UUID
 
-/** 自分の情報・APIキー・通知の設定、ユーザーの一覧、管理画面（ユーザー・監査ログ）。 */
+/** 自分の情報・APIキー・通知の設定・アイコン、ユーザーの一覧（カスタム絵文字は EmojiRoutes、管理画面は AdminRoutes）。 */
 final class UserRoutes(users: UserStore,
-                       channels: ChannelStore,
                        activity: ActivityStore,
                        blobs: Option[BlobStore],
-                       emoji: EmojiStore,
                        idp: IdpDirectory,
                        val sessions: SessionAuth,
-                       val access: Access2) extends RouteSupport {
+                       val access: ChannelAccess) extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
     case req @ GET -> Root / "api" / "me" => getMe(req)
@@ -39,16 +36,8 @@ final class UserRoutes(users: UserStore,
     case req @ POST -> Root / "api" / "me" / "avatar" => postMeAvatar(req)
     case req @ DELETE -> Root / "api" / "me" / "avatar" => deleteMeAvatar(req)
     case req @ GET -> Root / "api" / "users" / UuidVar(id) / "avatar" => getUserAvatar(req, id)
-    case req @ GET -> Root / "api" / "emoji" => getEmojis(req)
-    case req @ POST -> Root / "api" / "emoji" => postEmoji(req)
-    case req @ DELETE -> Root / "api" / "emoji" / name => deleteEmoji(req, name)
-    case req @ GET -> Root / "api" / "emoji" / name / "image" => getEmojiImage(req, name)
     case req @ GET -> Root / "api" / "users" => getUsers(req)
     case req @ GET -> Root / "api" / "users" / UuidVar(id) => getUser(req, id)
-    case req @ GET -> Root / "api" / "admin" / "channels" => getAdminChannels(req)
-    case req @ GET -> Root / "api" / "admin" / "users" => getAdminUsers(req)
-    case req @ PATCH -> Root / "api" / "admin" / "users" / UuidVar(id) => patchAdminUser(req, id)
-    case req @ GET -> Root / "api" / "admin" / "audit" => getAdminAudit(req)
   }
 
   private def getMe(req: Request[IO]): IO[Response[IO]] =
@@ -59,7 +48,12 @@ final class UserRoutes(users: UserStore,
       body[UpdateMeReq](req)(r =>
         if r.timezone.exists(tz => scala.util.Try(java.time.ZoneId.of(tz)).isFailure) then
           err(ErrorCode.TimezoneInvalid)
-        else users.updateMe(s.user.id, r.name, r.timezone) *> NoContent()
+        else
+          // ほかの人の名前に似せた長い名前・改行で、システムのメッセージ・通知の題名・メールの件名を崩させない
+          r.name.traverse(DisplayName.valid(_)) match {
+            case Left(m) => err(ErrorCode.UserNameInvalid, m)
+            case Right(name) => users.updateMe(s.user.id, name, r.timezone) *> NoContent()
+          }
       )
     )
 
@@ -111,7 +105,7 @@ final class UserRoutes(users: UserStore,
         case None => err(ErrorCode.StorageNotConfigured, "画像の保存先（S3）が設定されていません")
         case Some(store) =>
           withUpload(req, avatarMaxBytes)(up =>
-            if !avatarTypes.contains(up.contentType) then err(ErrorCode.ImageTypeUnsupported)
+            if !Images.types.contains(up.contentType) then err(ErrorCode.ImageTypeUnsupported)
             else {
               val key = s"avatars/${s.user.id}/${UUID.randomUUID()}"
               store.put(key, up.path, up.contentType) *> replaceAvatar(s.user.id, Some(key)) *>
@@ -129,70 +123,9 @@ final class UserRoutes(users: UserStore,
       (users.avatarKey(id), IO.pure(blobs)).tupled.flatMap {
         case (Some(key), Some(store)) => store.get(key).flatMap {
             case None => err(ErrorCode.ImageNotFound)
-            case Some((meta, bytes)) =>
-              val mt = MediaType.parse(meta.contentType).toOption.filter(m =>
-                avatarTypes(s"${m.mainType}/${m.subType}")
-              ).getOrElse(MediaType.image.png)
-              IO.pure(Response[IO](Status.Ok).withEntity(Entity.stream(bytes, Some(meta.size)))
-                .putHeaders(
-                  `Content-Type`(mt),
-                  "X-Content-Type-Options" -> "nosniff",
-                  "Cache-Control" -> "private, max-age=86400"
-                ))
+            case Some((meta, bytes)) => IO.pure(Images.response(meta.contentType, bytes, meta.size))
           }
         case _ => err(ErrorCode.ImageNotFound, "画像が登録されていません")
-      }
-    )
-
-  private def getEmojis(req: Request[IO]): IO[Response[IO]] =
-    authed(req)(_ => emoji.list.flatMap(Ok(_)))
-
-  private def postEmoji(req: Request[IO]): IO[Response[IO]] =
-    sessionOnly(req)(s =>
-      (blobs, param(req, "name").map(_.toLowerCase)) match {
-        case (None, _) => err(ErrorCode.StorageNotConfigured, "画像の保存先（S3）が設定されていません")
-        case (_, n) if !n.exists(_.matches("^[a-z0-9_+-]{2,32}$")) =>
-          err(ErrorCode.EmojiNameInvalid)
-        case (Some(store), Some(name)) =>
-          withUpload(req, 512L * 1024)(up =>
-            if !avatarTypes.contains(up.contentType) then err(ErrorCode.ImageTypeUnsupported)
-            else {
-              val key = s"emoji/$name-${UUID.randomUUID()}"
-              store.put(key, up.path, up.contentType) *> emoji.create(name, key, up.contentType, s.user.id).flatMap {
-                case true => Created(CustomEmojiDto(name, CustomEmoji.url(name), Some(s.user.name)))
-                case false => store.delete(key).handleError(_ => ()) *>
-                    err(ErrorCode.EmojiNameTaken, s"「:$name:」はすでにあります")
-              }
-            }
-          )
-        case _ => err(ErrorCode.EmojiNameRequired)
-      }
-    )
-
-  private def deleteEmoji(req: Request[IO], name: String): IO[Response[IO]] =
-    sessionOnly(req)(s =>
-      emoji.find(name).flatMap {
-        case None => err(ErrorCode.EmojiNotFound)
-        case Some(e) if !e.createdBy.contains(s.user.id) && !s.isAdmin => err(ErrorCode.EmojiDeleteNotAllowed)
-        case Some(e) => emoji.delete(name) *> blobs.traverse_(_.delete(e.s3Key).handleError(_ => ())) *> NoContent()
-      }
-    )
-
-  private def getEmojiImage(req: Request[IO], name: String): IO[Response[IO]] =
-    authed(req)(_ =>
-      (emoji.find(name), IO.pure(blobs)).tupled.flatMap {
-        case (Some(e), Some(store)) => store.get(e.s3Key).flatMap {
-            case None => err(ErrorCode.ImageNotFound)
-            case Some((meta, bytes)) =>
-              val mt = MediaType.parse(e.contentType).toOption.getOrElse(MediaType.image.png)
-              IO.pure(Response[IO](Status.Ok).withEntity(Entity.stream(bytes, Some(meta.size)))
-                .putHeaders(
-                  `Content-Type`(mt),
-                  "X-Content-Type-Options" -> "nosniff",
-                  "Cache-Control" -> "private, max-age=86400"
-                ))
-          }
-        case _ => err(ErrorCode.EmojiNotFound)
       }
     )
 
@@ -222,36 +155,6 @@ final class UserRoutes(users: UserStore,
       }
     )
 
-  private def getAdminChannels(req: Request[IO]): IO[Response[IO]] =
-    admin(req)(s => channels.all(s.user.id).flatMap(Ok(_)))
-
-  private def getAdminUsers(req: Request[IO]): IO[Response[IO]] =
-    admin(req)(_ => users.list(param(req, "q"), includeDisabled = true, 2000).flatMap(Ok(_)))
-
-  private def patchAdminUser(req: Request[IO], id: UUID): IO[Response[IO]] =
-    admin(req)(s =>
-      body[UpdateUserReq](req) { r =>
-        if id == s.user.id && (r.isAdmin.contains(false) || r.disabled.contains(true)) then
-          err(ErrorCode.AdminSelfDemote)
-        else
-          users.update(id, r.isAdmin, r.disabled).flatMap {
-            case true => activity.audit(Some(s.user.id), s.viaString, "user.update", Some(id.toString), r.asJson) *>
-                NoContent()
-            case false => err(ErrorCode.UserNotFound)
-          }
-      }
-    )
-
-  private def getAdminAudit(req: Request[IO]): IO[Response[IO]] =
-    admin(req)(_ =>
-      activity.auditLog(
-        param(req, "before").flatMap(_.toLongOption),
-        param(req, "action"),
-        intParam(req, "limit", 100, 500)
-      ).flatMap(Ok(_))
-    )
-
-  private val avatarTypes = Set("image/png", "image/jpeg", "image/gif", "image/webp")
   private val avatarMaxBytes = 2L * 1024 * 1024
 
   /** アイコンを差し替える（前の画像は消す）。 */

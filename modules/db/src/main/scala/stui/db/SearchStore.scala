@@ -21,10 +21,6 @@ final class SearchStore(xa: Transactor[IO], messages: MessageStore) extends TxSt
 
   private val FuzzyRatio = 0.34f
 
-  private val cols =
-    fr"""m.id, m.seq, m.channel_id, m.root_id, m.also_channel, m.author_id, m.kind, m.via, m.body, m.body_text, m.props,
-                          m.reply_count, m.last_reply_at, m.pinned_at, m.created_at, m.edited_at, m.deleted_at"""
-
   /** 名前（me は自分）からユーザーの ID を探す。 */
   private def userIds(v: String, viewer: UUID): ConnectionIO[List[UUID]] =
     if v.equalsIgnoreCase("me") || v == "自分" then List(viewer).pure[ConnectionIO]
@@ -137,9 +133,7 @@ final class SearchStore(xa: Transactor[IO], messages: MessageStore) extends TxSt
         def run(fuzzy: Boolean, exclude: List[UUID], lim: Int, off: Int) = {
           val where = List(
             Some(fr"m.deleted_at is null"),
-            Some(
-              fr"(c.kind = 'public' or exists(select 1 from channel_member cm where cm.channel_id = c.id and cm.user_id = $viewer))"
-            ),
+            Some(ChannelStore.visibleTo(viewer)),
             Option.when(hasText)(textCond(fuzzy)),
             Option.when(exclude.nonEmpty)(fr"not (m.id = any(${exclude.toArray}))")
           ).flatten ++ conds ++ negs
@@ -151,7 +145,7 @@ final class SearchStore(xa: Transactor[IO], messages: MessageStore) extends TxSt
             case "relevance" | "score" if hasText => fr"order by pgroonga_score(m.tableoid, m.ctid) desc, m.seq desc"
             case _ => fr"order by m.seq desc"
           }
-          (fr"select" ++ cols ++ fr", c.name, c.kind," ++ snippet ++
+          (fr"select" ++ MessageStore.cols ++ fr", c.name, c.kind," ++ snippet ++
             fr", count(*) over () from message m join channel c on c.id = m.channel_id" ++
             Sql.whereAnd(where) ++ orderBy ++ fr"limit $lim offset $off")
             .query[(MessageRow, String, String, Option[String], Long)].to[List]
@@ -179,8 +173,7 @@ final class SearchStore(xa: Transactor[IO], messages: MessageStore) extends TxSt
     (fr"""select a.id, a.file_name, a.size, a.content_type, c.id, c.name, c.kind, a.message_id, u.id, u.name, u.avatar_url, u.is_bot, a.created_at
           from attachment a join channel c on c.id = a.channel_id left join app_user u on u.id = a.created_by
           left join message m on m.id = a.message_id
-          where a.message_id is not null and m.deleted_at is null
-            and (c.kind = 'public' or exists(select 1 from channel_member cm where cm.channel_id = c.id and cm.user_id = $viewer))""" ++
+          where a.message_id is not null and m.deleted_at is null and""" ++ ChannelStore.visibleTo(viewer) ++
       (if conds.isEmpty then Fragment.empty else fr"and" ++ Sql.and(conds)) ++
       fr"order by a.created_at desc limit $limit")
       .query[(

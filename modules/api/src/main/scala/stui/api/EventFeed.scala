@@ -21,7 +21,7 @@ import scala.concurrent.duration.*
  */
 final class EventFeed private (messages: MessageStore,
                                activity: ActivityStore,
-                               subs: Ref[IO, Map[Long, Queue[IO, FeedItem]]],
+                               subs: Ref[IO, Map[Long, (UUID, Queue[IO, FeedItem])]],
                                perUser: Ref[IO, Map[UUID, Int]],
                                ids: Ref[IO, Long]) {
 
@@ -30,7 +30,15 @@ final class EventFeed private (messages: MessageStore,
   /** 通知を読み直す窓（これより長くかかったトランザクションの通知は、画面の定期の読み直しで追いつく）。 */
   private val NotifyWindow = 60.seconds
 
-  private def publish(item: FeedItem): IO[Unit] = subs.get.flatMap(_.values.toList.traverse_(_.tryOffer(item)))
+  /** 届ける。本人宛て（通知・取り決め）は本人の接続だけに入れる（変更はチャンネルの顔ぶれを接続の側で見るので全部に）。 */
+  private def publish(item: FeedItem): IO[Unit] = {
+    val to = item match {
+      case FeedItem.Notified(u) => Some(u)
+      case FeedItem.Signal(u, _) => Some(u)
+      case _: FeedItem.Changed => None
+    }
+    subs.get.flatMap(_.values.toList.traverse_((u, q) => q.tryOffer(item).whenA(to.forall(_ == u))))
+  }
 
   def loop: IO[Nothing] =
     messages.latestEvent.flatMap { start =>
@@ -58,20 +66,30 @@ final class EventFeed private (messages: MessageStore,
   /**
    * ボイスチャンネルの取り決め（SDP・ICE の候補）を配る。0.15秒ごとに最近15秒の行を読み、まだ配っていないものを宛先の人の画面へ送る
    * （番号は書き込みの確定の順と前後することがあるため、番号で区切らず、配った番号を30秒覚えておく）。
+   * ボイスチャンネルに誰もいない間は、取り決めも無いので読まない（1秒ごとに、誰かいるかだけを確かめる）。
    */
   def signalLoop(voice: VoiceStore): IO[Nothing] = {
-    def go(seen: Map[Long, Long]): IO[Nothing] =
-      IO.sleep(150.millis) *> (voice.recentSignals(15), IO.monotonic.map(_.toMillis)).tupled.flatMap { (rows, now) =>
+    def read(seen: Map[Long, Long], now: Long): IO[Map[Long, Long]] =
+      voice.recentSignals(15).flatMap { rows =>
         val fresh = rows.filterNot(r => seen.contains(r.id))
         fresh.traverse_(r => publish(FeedItem.Signal(r.toUser, VoiceSignals.json(r)))).as(
           (seen ++ fresh.map(_.id -> now)).filter(_._2 > now - 30000)
         )
-      }.handleErrorWith(e => sbirds.observe.Log.report(ErrorCode.VoiceSignalFeedFailed, e.toString, e).as(seen))
-        .flatMap(go)
+      }
+    def go(seen: Map[Long, Long], active: Boolean, checkedAt: Long): IO[Nothing] =
+      IO.sleep(if active then 150.millis else 1.second) *> IO.monotonic.map(_.toMillis).flatMap { now =>
+        val recheck = now - checkedAt >= 1000
+        (if recheck then voice.anyone else IO.pure(active)).flatMap(act =>
+          (if act then read(seen, now) else IO.pure(seen.filter(_._2 > now - 30000)))
+            .map(next => (next, act, if recheck then now else checkedAt))
+        ).handleErrorWith(e =>
+          sbirds.observe.Log.report(ErrorCode.VoiceSignalFeedFailed, e.toString, e).as((seen, active, checkedAt))
+        )
+      }.flatMap((s, a, c) => go(s, a, c))
     // 起動前の行は配らない
     (voice.recentSignals(30), IO.monotonic.map(_.toMillis)).tupled
       .handleError(_ => (Nil, 0L))
-      .flatMap((rows, now) => go(rows.map(_.id -> now).toMap))
+      .flatMap((rows, now) => go(rows.map(_.id -> now).toMap, active = true, checkedAt = 0L))
   }
 
   /** 購読する。接続が多すぎれば None。 */
@@ -85,7 +103,7 @@ final class EventFeed private (messages: MessageStore,
         val release = perUser.update(m => m.get(user).fold(m)(n => if n <= 1 then m - user else m.updated(user, n - 1)))
         Some(Stream.bracket(
           (Queue.dropping[IO, FeedItem](1024), ids.getAndUpdate(_ + 1)).tupled.flatTap((q, id) =>
-            subs.update(_ + (id -> q))
+            subs.update(_ + (id -> (user -> q)))
           )
         )((_, id) => subs.update(_ - id) *> release).flatMap((q, _) => Stream.fromQueueUnterminated(q))).pure[IO]
     }
@@ -93,7 +111,11 @@ final class EventFeed private (messages: MessageStore,
 
 object EventFeed {
   def apply(messages: MessageStore, activity: ActivityStore): IO[EventFeed] =
-    (Ref.of[IO, Map[Long, Queue[IO, FeedItem]]](Map.empty), Ref.of[IO, Map[UUID, Int]](Map.empty), Ref.of[IO, Long](0L))
+    (
+      Ref.of[IO, Map[Long, (UUID, Queue[IO, FeedItem])]](Map.empty),
+      Ref.of[IO, Map[UUID, Int]](Map.empty),
+      Ref.of[IO, Long](0L)
+    )
       .mapN(new EventFeed(messages, activity, _, _, _))
 }
 

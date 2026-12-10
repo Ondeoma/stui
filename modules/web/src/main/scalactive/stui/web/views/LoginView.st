@@ -10,11 +10,12 @@ case class State(name: RV[String] = RV(""), email: RV[String] = RV(""), admin: R
 
 def initState() = State()
 
-def returnTo(): String = Router.queryParam("returnTo").v.filter(_.startsWith("/")).getOrElse("/")
+def returnTo(): String = Router.queryParam("returnTo").v.getOrElse("/")
 
+// 戻り先はサーバーが確かめたもの（redirect. 同じサイトのパスだけ）に飛ぶ（//evil.example などへは飛ばない）
 def login(s: State): Unit =
   Api.devLogin(s.name.v.trim, s.email.v.trim, s.admin.v, returnTo()).onComplete {
-    case Success(_) => dom.window.location.href = returnTo()
+    case Success(j) => dom.window.location.href = j.hcursor.get[String]("redirect").getOrElse("/")
     case Failure(e) => s.error := e.getMessage
   }
 

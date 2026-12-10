@@ -18,7 +18,7 @@ final class AppRoutes(channels: ChannelStore,
                       chat: ChatService,
                       notifier: NotifyService,
                       val sessions: SessionAuth,
-                      val access: Access2,
+                      val access: ChannelAccess,
                       cfg: ApiConfig) extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
@@ -49,35 +49,19 @@ final class AppRoutes(channels: ChannelStore,
               val props = Json.obj("app" ->
                 Json.obj("id" -> client.id.asJson, "name" -> client.name.asJson, "url" -> url.asJson))
               users.bot(s"bot:app:${client.id}", client.name).flatMap { bot =>
+                def post(c: ChannelRow) = chat.publishBot(c, Author(bot, "app"), RichText.fromMarkdown(md), props)
                 str(j, "channel") match {
                   case Some(ch) =>
                     val target =
                       uuidOpt(ch).fold(channels.byName(ch.stripPrefix("#")).map(_.map(_.id)))(id => IO.pure(Some(id)))
                     target.flatMap {
                       case None => err(ErrorCode.ChannelNotFound)
-                      case Some(cid) => respond(access.channel(s, cid, Need.Post))(ctx =>
-                          respond(chat.publish(
-                            ctx.channel,
-                            Author(bot, "app"),
-                            RichText.fromMarkdown(md),
-                            None,
-                            false,
-                            props,
-                            "bot"
-                          ))(Created(_))
-                        )
+                      case Some(cid) =>
+                        respond(access.channel(s, cid, Need.Post))(ctx => respond(post(ctx.channel))(Created(_)))
                     }
                   case None =>
                     channels.openDm(List(s.user.id, bot.id)).flatMap { dm =>
-                      respond(chat.publish(
-                        dm,
-                        Author(bot, "app"),
-                        RichText.fromMarkdown(md),
-                        None,
-                        false,
-                        props,
-                        "bot"
-                      )) { m =>
+                      respond(post(dm)) { m =>
                         notifier.send(
                           NotificationKind.App,
                           s.user.id,

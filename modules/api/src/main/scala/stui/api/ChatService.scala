@@ -19,7 +19,7 @@ import java.util.UUID
 final class ChatService(channels: ChannelStore,
                         messages: MessageStore,
                         users: UserStore,
-                        val access: Access2,
+                        val access: ChannelAccess,
                         notifier: NotifyService,
                         hooks: HookStore,
                         activity: ActivityStore,
@@ -74,6 +74,10 @@ final class ChatService(channels: ChannelStore,
             ).flatTap(res => IO.whenA(res.isRight && s.isSession)(messages.deleteDraft(s.user.id, channelId, r.rootId)))
         }
     }
+
+  /** ボットの投稿（Webhook・連携アプリ・リマインダー）。返信（rootId）はチャンネルには出さない。権限の確認は済ませておくこと。 */
+  def publishBot(c: ChannelRow, author: Author, doc: Json, props: Json, rootId: Option[UUID] = None): Res[MessageDto] =
+    publish(c, author, doc, rootId, false, props, "bot")
 
   /** チャンネルへの投稿の本体（権限の確認は済ませておくこと）。ボットの投稿もここを通す。 */
   def publish(c: ChannelRow,
@@ -197,23 +201,23 @@ final class ChatService(channels: ChannelStore,
           )
         )
       )
-      // 「すべてのメッセージ」を選んだチャンネルと、既定のままのチャンネル（既定は、すべてのメッセージ）
-      _ <- IO.whenA(!c.isDm && m.rootId.isEmpty)(members.filter(r =>
+      // 「すべてのメッセージ」を選んだチャンネルと、既定のままのチャンネル（既定は、すべてのメッセージ）.
+      // 人数が多いと直列では投稿の応答が遅れるので、いくつか並べて送る（DB の接続を使い切らない数）
+      _ <- IO.whenA(!c.isDm && m.rootId.isEmpty)(IO.parTraverseN(ChatService.FanoutParallelism)(members.filter(r =>
         (r.notifyLevel == NotifyLevel.All || r.notifyLevel == NotifyLevel.Default) && !r.muted && !notified(r.userId)
-      )
-        .traverse_(r =>
-          notifier.send(
-            NotificationKind.Channel,
-            r.userId,
-            Some(author.user.id),
-            Some(c.id),
-            Some(m.id),
-            s"${place(c)} に $who さんが投稿しました",
-            snippet,
-            linkTo,
-            mail = false
-          )
-        ))
+      ))(r =>
+        notifier.send(
+          NotificationKind.Channel,
+          r.userId,
+          Some(author.user.id),
+          Some(c.id),
+          Some(m.id),
+          s"${place(c)} に $who さんが投稿しました",
+          snippet,
+          linkTo,
+          mail = false
+        )
+      ).void)
       // スレッドでメンションされた人はフォローにする
       _ <- m.rootId.traverse_(r => mentioned.traverse_(x => messages.setFollow(r, x.userId, on = true)))
       _ <- IO.whenA(m.kind != "bot")(webhook(c, EventKind.MessageCreated, Some(m), Some(author.user), Some(text)))
@@ -492,4 +496,10 @@ final class ChatService(channels: ChannelStore,
         else channels.openDm(s.user.id :: others).flatMap(c => channels.get(c.id, s.user.id).map(v => Right(v.get)))
       }
   }
+}
+
+object ChatService {
+
+  /** 投稿の通知を同時に送る数（DB の接続の数より十分少なく）。 */
+  val FanoutParallelism = 4
 }

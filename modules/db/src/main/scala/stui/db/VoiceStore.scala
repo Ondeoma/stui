@@ -48,17 +48,30 @@ final class VoiceStore(xa: Transactor[IO]) extends TxStore(xa) {
       .flatTap(_.traverse_(changedC(_, user)))
   }
 
-  /** 状態を変える（届いたことも記録する）. 接続が無ければ false（外れている）. 状態が変わったときだけ変更履歴を残す. */
+  /** その接続の人が、今もチャンネルのメンバーか（外された人は、ボイスの状態の更新・取り決めの受け渡しもできない）. */
+  private val stillMember =
+    fr"exists(select 1 from channel_member cm where cm.channel_id = v.channel_id and cm.user_id = v.user_id)"
+
+  /**
+   * 状態を変える（届いたことも記録する）. 接続が無ければ false（外れている）. 状態が変わったときだけ変更履歴を残す.
+   * チャンネルのメンバーでなくなっていれば、接続を外して false.
+   */
   def update(connId: UUID, user: UUID, muted: Boolean, deafened: Boolean, sharing: Boolean): IO[Boolean] = tx {
-    sql"""select channel_id, muted, deafened, sharing from voice_member where conn_id = $connId and user_id = $user for update"""
-      .query[(UUID, Boolean, Boolean, Boolean)].option.flatMap {
+    (fr"select v.channel_id, v.muted, v.deafened, v.sharing," ++ stillMember ++
+      fr"from voice_member v where v.conn_id = $connId and v.user_id = $user for update")
+      .query[(UUID, Boolean, Boolean, Boolean, Boolean)].option.flatMap {
         case None => false.pure[ConnectionIO]
-        case Some((channel, m, d, sh)) =>
+        case Some((channel, _, _, _, false)) =>
+          sql"delete from voice_member where conn_id = $connId".update.run *> changedC(channel, user).as(false)
+        case Some((channel, m, d, sh, true)) =>
           sql"""update voice_member set muted = $muted, deafened = $deafened, sharing = $sharing, seen_at = now()
                 where conn_id = $connId""".update.run *>
             changedC(channel, user).whenA((m, d, sh) != (muted, deafened, sharing)).as(true)
       }
   }
+
+  /** ボイスチャンネルに誰かいるか（いなければ取り決めの配信を休む）. */
+  def anyone: IO[Boolean] = tx(sql"select exists(select 1 from voice_member)".query[Boolean].unique)
 
   def conn(connId: UUID): IO[Option[VoiceConn]] =
     tx(sql"select conn_id, channel_id, user_id from voice_member where conn_id = $connId".query[VoiceConn].option)
@@ -97,11 +110,14 @@ final class VoiceStore(xa: Transactor[IO]) extends TxStore(xa) {
 
   // ---------------------------------------------------------------- 取り決めの受け渡し
 
-  /** 同じボイスチャンネルの相手に送る. 相手がいなければ false. */
+  /** 同じボイスチャンネルの相手に送る. 相手がいなければ（どちらかがチャンネルのメンバーでなくなっていても）false. */
   def signal(from: UUID, to: UUID, data: String): IO[Boolean] = tx {
     sql"""insert into voice_signal (to_user, to_conn, from_conn, data)
           select t.user_id, t.conn_id, f.conn_id, $data from voice_member f join voice_member t on t.channel_id = f.channel_id
-          where f.conn_id = $from and t.conn_id = $to and t.conn_id <> f.conn_id""".update.run.map(_ > 0)
+          where f.conn_id = $from and t.conn_id = $to and t.conn_id <> f.conn_id
+            and exists(select 1 from channel_member cm where cm.channel_id = f.channel_id and cm.user_id = f.user_id)
+            and exists(select 1 from channel_member cm where cm.channel_id = t.channel_id and cm.user_id = t.user_id)"""
+      .update.run.map(_ > 0)
   }
 
   /**

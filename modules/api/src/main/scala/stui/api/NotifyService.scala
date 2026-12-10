@@ -111,7 +111,7 @@ final class NotifyService(activity: ActivityStore,
                 row.notificationId.fold(IO.pure(false))(activity.notificationRead).flatMap {
                   case true => IO.pure(OutboxResult.Skip("画面で既読になりました"))
                   case false =>
-                    activity.mailTarget(uid, None).flatMap {
+                    activity.mailTarget(uid, row.notificationId).flatMap {
                       case None => IO.pure(OutboxResult.Skip("宛先のユーザーが無効か、メールアドレスがありません"))
                       case Some((addr, name)) => sbirds.observe.Telemetry.span("mail.send")(m.send(Mail(
                           addr,

@@ -177,16 +177,19 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
   private def joinC(channelId: UUID,
                     users: List[UUID],
                     role: String,
-                    actor: Option[UUID] = None): ConnectionIO[List[UUID]] =
-    users.distinct.flatTraverse(u =>
+                    actor: Option[UUID] = None): ConnectionIO[List[UUID]] = {
+    // 何人でも 1 回の SQL で入れる（新しく参加した人を、渡した順で返す）
+    val us = users.distinct
+    if us.isEmpty then List.empty[UUID].pure[ConnectionIO]
+    else
       sql"""with j as (insert into channel_member (channel_id, user_id, role, last_read_seq)
-                       values ($channelId, $u, $role, coalesce((select max(seq) from message), 0))
-                       on conflict do nothing returning user_id)
-            insert into chat_event (channel_id, kind, actor_id, user_id)
-            select $channelId, ${EventKind.MemberJoined}, $actor, user_id from j""".update.run.map(n =>
-        if n > 0 then List(u) else Nil
-      )
-    )
+                       select $channelId, t.u, $role, coalesce((select max(seq) from message), 0)
+                       from unnest(${us.toArray}::uuid[]) as t(u)
+                       on conflict do nothing returning user_id),
+                 e as (insert into chat_event (channel_id, kind, actor_id, user_id)
+                       select $channelId, ${EventKind.MemberJoined}, $actor, user_id from j)
+            select user_id from j""".query[UUID].to[List].map(js => us.filter(js.toSet))
+  }
 
   /** チャンネルを作る（作った人は管理者）。名前が重なれば Conflict。 */
   def create(name: String,
@@ -284,8 +287,17 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
     if users.isEmpty then List.empty[UUID].pure[ConnectionIO]
     else sql"select id from app_user where id = any(${users.toArray}) and not disabled".query[UUID].to[List]
 
-  def removeMember(channelId: UUID, userId: UUID): IO[Boolean] =
-    tx(sql"delete from channel_member where channel_id = $channelId and user_id = $userId".update.run.map(_ > 0))
+  /** メンバーを外す。そのチャンネルのボイスにいれば、そこからも外す（外された人が通話に残らないように）。 */
+  def removeMember(channelId: UUID, userId: UUID): IO[Boolean] = tx {
+    sql"delete from channel_member where channel_id = $channelId and user_id = $userId".update.run.flatMap {
+      case 0 => false.pure[ConnectionIO]
+      case _ =>
+        sql"delete from voice_member where channel_id = $channelId and user_id = $userId".update.run.flatMap(n =>
+          sql"""insert into chat_event (channel_id, kind, actor_id, user_id)
+                values ($channelId, ${EventKind.VoiceChanged}, $userId, $userId)""".update.run.whenA(n > 0)
+        ).as(true)
+    }
+  }
 
   def setRole(channelId: UUID, userId: UUID, role: String): IO[Boolean] = tx(
     sql"update channel_member set role = $role where channel_id = $channelId and user_id = $userId".update.run.map(_ >
@@ -391,4 +403,14 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
 
   def deleteBookmark(channelId: UUID, id: UUID): IO[Boolean] =
     tx(sql"delete from channel_bookmark where id = $id and channel_id = $channelId".update.run.map(_ > 0))
+}
+
+object ChannelStore {
+
+  /**
+   * viewer が見られるチャンネルか（公開チャンネル、またはメンバーのチャンネル）。チャンネルの別名は c。
+   * 見られるものだけを返す SQL は、すべてこの条件を使う（条件を変えるときに直し漏れないように）。
+   */
+  def visibleTo(viewer: UUID): Fragment =
+    fr"(c.kind = 'public' or exists(select 1 from channel_member cm where cm.channel_id = c.id and cm.user_id = $viewer))"
 }

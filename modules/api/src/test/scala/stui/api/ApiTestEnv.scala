@@ -42,7 +42,7 @@ final class ApiTestEnv(xa: doobie.Transactor[IO]) {
   val messages = new MessageStore(xa)
   val activity = new ActivityStore(xa)
   val sess = new SessionAuth(users, api)
-  val access = new Access2(channels, messages)
+  val access = new ChannelAccess(channels, messages)
   val chat = new ChatService(
     channels,
     messages,
@@ -55,16 +55,19 @@ final class ApiTestEnv(xa: doobie.Transactor[IO]) {
   )
   val rest: HttpRoutes[IO] =
     new AuthRoutes(None, users, channels, activity, sess, access, api).routes <+>
-      new UserRoutes(
-        users,
+      new UserRoutes(users, activity, None, sbirds.auth.IdpDirectory.none, sess, access).routes <+>
+      new EmojiRoutes(new EmojiStore(xa), None, sess, access).routes <+>
+      new AdminRoutes(users, channels, activity, sess, access).routes <+>
+      new HookRoutes(
+        new HookStore(xa),
+        new WebhookService(new HookStore(xa), users, channels, null, null, api),
         channels,
         activity,
-        None,
-        new EmojiStore(xa),
-        sbirds.auth.IdpDirectory.none,
         sess,
-        access
+        access,
+        api
       ).routes <+>
+      new AppRoutes(channels, users, chat, new NotifyService(activity, api, 60), sess, access, api).routes <+>
       new AgentRoutes(users, channels, chat, activity, sess, access).routes <+>
       new ChannelRoutes(
         channels,

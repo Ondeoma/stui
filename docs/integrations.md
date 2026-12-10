@@ -20,7 +20,12 @@ stui は兄弟のサービス（[skea](https://github.com/Ondeoma/skea)（タス
   "name": "skea", "scopes": ["read", "write"]}]
 ```
 
-- `scopes`: `read`（メッセージの概要を読む）・`write`（通知を送る）。省略時は `read` だけ。
+- `scopes`: `read`（参加しているチャンネルの一覧・メッセージとチャンネルの概要を読む）・`write`（通知を送る・受信 Webhook を作る／消す）。省略時は `read` だけ。
+- 連携のトークンで呼べる API は、`GET /api/me`・`GET /api/channels`・`POST /api/apps/notify`・`POST /api/messages/lookup`・
+  `POST /api/channels/lookup`・`POST /api/hooks/incoming`・`DELETE /api/hooks/incoming/{id}` だけです（ほかは 403 `STUI-1034`）。
+- `chat`: AI エージェント（skakapo など）のように、本人と同じ範囲（DM・非公開チャンネルの本文・検索・MCP など）を使わせるクライアントにだけ書きます。
+  書いたクライアントには、求められなくても `chat` を付け、同意の画面に「DM・非公開チャンネルを含めて読む」ことを出します。
+- 連携のトークンは、最後に使ってから90日使われなければ失効します（使うたびに延びます）。
 - `redirectUri` は完全一致で照合します（開発時のみ `http://localhost…` を許可）。
 
 ### 認可（skiwi・skea と同じ形）
@@ -30,7 +35,7 @@ stui は兄弟のサービス（[skea](https://github.com/Ondeoma/skea)（タス
   許可: `302 {redirect_uri}?code=…&state=…`、拒否: `?error=access_denied&state=…`。
 - `POST /oauth/token`（クライアント認証は HTTP Basic、`application/x-www-form-urlencoded`）:
   `grant_type=authorization_code`、`code`、`redirect_uri`、`code_verifier`（43〜128文字）。
-  応答: `{"access_token": "stui_…", "token_type": "Bearer", "scope": "read write"}`。コードは60秒・1回だけ。許可し直すと前のトークンは失効します。
+  応答: `{"access_token": "stui_…", "token_type": "Bearer", "scope": "read write"}`（`chat` を許したクライアントは `read write chat`）。コードは60秒・1回だけ。許可し直すと前のトークンは失効します。
 - `POST /oauth/revoke`（Basic）: `token=stui_…`。いつも 200。
 - 発行したトークンは、そのユーザーの API キー（名前「<サービス名> 連携」）です。ユーザーは個人設定の「APIキー」から失効できます。
 

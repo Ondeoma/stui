@@ -58,8 +58,8 @@ object Main extends IOApp.Simple {
         _ <- gauges(xa)
         // 外への呼び出しもトレースに出す（traceparent を付けて送る）
         http <- EmberClientBuilder.default[IO].withTimeout(30.seconds).build.map(HttpClientTelemetry(_))
-        // 利用者が設定した URL（送信 Webhook）へ送るクライアント. WEBHOOK_ALLOW_PRIVATE でなければ、確かめた IP にそのままつなぐ
-        hookHttp <- NetGuard.client(NetGuard.Policy.of(cfg.api.webhookAllowPrivate)).map(HttpClientTelemetry(_))
+        // 利用者が設定した URL（送信 Webhook）へ送るクライアント. 確かめた IP にそのままつなぐ（ループバック・メタデータは断る）
+        hookHttp <- NetGuard.client(cfg.api.webhookPolicy).map(HttpClientTelemetry(_))
         users = new UserStore(xa)
         channels = new ChannelStore(xa)
         messages = new MessageStore(xa)
@@ -74,7 +74,7 @@ object Main extends IOApp.Simple {
         oidc <- Resource.eval(cfg.oidc.traverse(OidcClient.create(_, http)))
         blobs <- blobStore(cfg)
         sess = new SessionAuth(users, cfg.api)
-        access = new Access2(channels, messages)
+        access = new ChannelAccess(channels, messages)
         pushStore = new sbirds.push.PushStore(xa)
         push <- Resource.eval(sbirds.push.PushService.create(pushStore, http, cfg.api.publicUrl, "stui"))
         workHours = new WorkHoursStore(xa)
@@ -104,16 +104,9 @@ object Main extends IOApp.Simple {
           // ロードバランサー用のヘルスチェック。DB（プライマリ）に書けない状態なら 503
           Health.routes(Database.isPrimary(xa), s"ok ${cfg.nodeId}", errorDetail = true) <+>
             new AuthRoutes(oidc, users, channels, activity, sess, access, cfg.api).routes <+>
-            new UserRoutes(
-              users,
-              channels,
-              activity,
-              blobs,
-              emojis,
-              new IdpDirectory(http, cfg.oidc),
-              sess,
-              access
-            ).routes <+>
+            new UserRoutes(users, activity, blobs, new IdpDirectory(http, cfg.oidc), sess, access).routes <+>
+            new EmojiRoutes(emojis, blobs, sess, access).routes <+>
+            new AdminRoutes(users, channels, activity, sess, access).routes <+>
             new WorkHoursRoutes(workHours, sess, access).routes <+>
             new AgentRoutes(users, channels, chat, activity, sess, access).routes <+>
             new ChannelRoutes(channels, messages, users, activity, chat, voice, sess, access).routes <+>
@@ -127,6 +120,7 @@ object Main extends IOApp.Simple {
             new VoiceRoutes(voice, sess, access).routes <+>
             new OAuthRoutes(
               new sbirds.oauth.OAuthKeyStore(xa, revokeOnReuse = true),
+              users,
               activity,
               sess,
               cfg.api

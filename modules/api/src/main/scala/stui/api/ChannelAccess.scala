@@ -8,7 +8,7 @@ import sbirds.shared.AppError
 import java.util.UUID
 
 /** 権限の確認（ルートとサービスで共通）。見えないものは 404、権限が足りなければ 403。 */
-final class Access2(channels: ChannelStore, messages: MessageStore) {
+final class ChannelAccess(channels: ChannelStore, messages: MessageStore) {
 
   def channel(s: AuthSession, id: UUID, need: Need): Res[ChannelCtx] =
     channels.access(id, s.user.id).map {

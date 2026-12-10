@@ -19,7 +19,7 @@ final class ScheduleRoutes(store: ScheduleStore,
                            svc: ScheduleService,
                            activity: ActivityStore,
                            val sessions: SessionAuth,
-                           val access: Access2)
+                           val access: ChannelAccess)
   extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
@@ -36,15 +36,8 @@ final class ScheduleRoutes(store: ScheduleStore,
 
   private def getReminders(req: Request[IO]): IO[Response[IO]] =
     authed(req)(s =>
-      store.reminders(s.user.id, param(req, "done").contains("true")).flatMap(rs =>
-        // 今は見られなくなったメッセージ（非公開チャンネルから外されたなど）の抜粋は出さない
-        rs.traverse(r =>
-          r.message.fold(IO.pure(r))(m =>
-            access.message(s, m.id, Need.Read).map(ok => if ok.isRight then r else r.copy(message = None))
-          )
-        )
-          .flatMap(Ok(_))
-      )
+      // 今は見られなくなったメッセージの抜粋は、ScheduleStore.reminders が出さない
+      store.reminders(s.user.id, param(req, "done").contains("true")).flatMap(Ok(_))
     )
 
   private def postReminders(req: Request[IO]): IO[Response[IO]] =

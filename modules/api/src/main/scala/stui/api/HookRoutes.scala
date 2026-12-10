@@ -19,7 +19,7 @@ final class HookRoutes(hooks: HookStore,
                        channels: ChannelStore,
                        activity: ActivityStore,
                        val sessions: SessionAuth,
-                       val access: Access2,
+                       val access: ChannelAccess,
                        cfg: ApiConfig) extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
@@ -52,7 +52,7 @@ final class HookRoutes(hooks: HookStore,
     authed(req)(s =>
       manageable(s).flatMap { ids =>
         val filter = param(req, "channelId").flatMap(uuidOpt).map(c => ids.fold(List(c))(_.filter(_ == c)))
-        hooks.incoming(filter.orElse(ids)).flatMap(Ok(_))
+        hooks.incoming(filter.orElse(ids), s.user.id).flatMap(Ok(_))
       }
     )
 
@@ -66,13 +66,7 @@ final class HookRoutes(hooks: HookStore,
               val token = Crypto.randomToken(24)
               for {
                 id <- hooks.createIncoming(r.copy(name = r.name.trim), Crypto.sha256(token), token.take(6), s.user.id)
-                _ <- activity.audit(
-                  Some(s.user.id),
-                  s.viaString,
-                  "webhook.incoming.create",
-                  Some(id.toString),
-                  Json.obj("name" -> r.name.asJson)
-                )
+                _ <- audit(s, "webhook.incoming.create", id, Json.obj("name" -> r.name.asJson))
                 h <- hooks.incomingDto(id)
                 res <- Created(CreatedIncomingHookDto(h.get, incomingUrl(token)))
               } yield res
@@ -82,131 +76,128 @@ final class HookRoutes(hooks: HookStore,
     )
 
   private def putHooksIncoming(req: Request[IO], id: UUID): IO[Response[IO]] =
-    authed(req)(s =>
+    withIncoming(req, id)((s, _) =>
       body[IncomingHookReq](req)(r =>
-        hooks.incomingRow(id).flatMap {
-          case None => err(ErrorCode.WebhookNotFound)
-          case Some(_) if validIncoming(r).isDefined => err(ErrorCode.WebhookInvalid, validIncoming(r).get)
-          case Some(h) =>
-            respond(access.channel(s, h.channelId, Need.Manage))(_ =>
-              respond(access.channel(s, r.channelId, Need.Manage))(_ =>
-                hooks.updateIncoming(id, r.copy(name = r.name.trim)) *> hooks.incomingDto(id).flatMap(d => Ok(d.get))
-              )
+        validIncoming(r) match {
+          case Some(e) => err(ErrorCode.WebhookInvalid, e)
+          case None =>
+            respond(access.channel(s, r.channelId, Need.Manage))(_ =>
+              hooks.updateIncoming(id, r.copy(name = r.name.trim)) *> hooks.incomingDto(id).flatMap(d => Ok(d.get))
             )
         }
       )
     )
 
   private def postHooksIncomingToken(req: Request[IO], id: UUID): IO[Response[IO]] =
-    authed(req)(s =>
-      hooks.incomingRow(id).flatMap {
-        case None => err(ErrorCode.WebhookNotFound)
-        case Some(h) =>
-          respond(access.channel(s, h.channelId, Need.Manage)) { _ =>
-            val token = Crypto.randomToken(24)
-            hooks.deleteIncoming(id) *>
-              hooks.createIncoming(
-                IncomingHookReq(h.channelId, h.name, h.username, h.iconUrl, h.enabled, h.iconEmoji),
-                Crypto.sha256(token),
-                token.take(6),
-                s.user.id
-              )
-                .flatMap(nid =>
-                  hooks.incomingDto(nid).flatMap(d => Ok(CreatedIncomingHookDto(d.get, incomingUrl(token))))
-                )
-          }
-      }
-    )
+    withIncoming(req, id) { (s, h) =>
+      val token = Crypto.randomToken(24)
+      hooks.deleteIncoming(id) *>
+        hooks.createIncoming(
+          IncomingHookReq(h.channelId, h.name, h.username, h.iconUrl, h.enabled, h.iconEmoji),
+          Crypto.sha256(token),
+          token.take(6),
+          s.user.id
+        ).flatMap(nid => hooks.incomingDto(nid).flatMap(d => Ok(CreatedIncomingHookDto(d.get, incomingUrl(token)))))
+    }
 
   private def deleteHooksIncoming(req: Request[IO], id: UUID): IO[Response[IO]] =
-    authed(req)(s =>
-      hooks.incomingRow(id).flatMap {
-        case None => err(ErrorCode.WebhookNotFound)
-        case Some(h) => respond(access.channel(s, h.channelId, Need.Manage))(_ =>
-            hooks.deleteIncoming(id) *> activity.audit(
-              Some(s.user.id),
-              s.viaString,
-              "webhook.incoming.delete",
-              Some(id.toString),
-              Json.obj()
-            ) *> NoContent()
-          )
-      }
+    withIncoming(req, id)((s, _) =>
+      hooks.deleteIncoming(id) *> audit(s, "webhook.incoming.delete", id) *> NoContent()
     )
 
   private def getHooksOutgoing(req: Request[IO]): IO[Response[IO]] =
-    authed(req)(s => manageable(s).flatMap(ids => hooks.outgoing(ids).flatMap(Ok(_))))
+    authed(req)(s => manageable(s).flatMap(ids => hooks.outgoing(ids, s.user.id).flatMap(Ok(_))))
 
   private def postHooksOutgoing(req: Request[IO]): IO[Response[IO]] =
     authed(req)(s =>
       body[OutgoingHookReq](req)(r =>
-        checkOutgoing(s, r) {
+        checkNewOutgoing(s, r) {
           val secret = Crypto.randomToken(24)
           hooks.createOutgoing(r.copy(name = r.name.trim, url = r.url.trim), secret, s.user.id).flatTap(id =>
-            activity.audit(
-              Some(s.user.id),
-              s.viaString,
-              "webhook.outgoing.create",
-              Some(id.toString),
-              Json.obj("name" -> r.name.asJson)
-            )
+            audit(s, "webhook.outgoing.create", id, Json.obj("name" -> r.name.asJson))
           ) *>
-            manageable(s).flatMap(ids => hooks.outgoing(ids).flatMap(Created(_)))
+            manageable(s).flatMap(ids => hooks.outgoing(ids, s.user.id).flatMap(Created(_)))
         }
       )
     )
 
   private def putHooksOutgoing(req: Request[IO], id: UUID): IO[Response[IO]] =
-    authed(req)(s =>
+    withOutgoing(req, id)((s, _) =>
       body[OutgoingHookReq](req)(r =>
-        hooks.outgoingRow(id).flatMap {
-          case None => err(ErrorCode.WebhookNotFound)
-          case Some(h) =>
-            checkOutgoing(s, OutgoingHookReq(h.channelId, h.name, h.url, Nil, Nil, h.enabled))(checkOutgoing(s, r)(
-              hooks.updateOutgoing(id, r.copy(name = r.name.trim, url = r.url.trim)) *> NoContent()
-            ))
-        }
+        checkNewOutgoing(s, r)(hooks.updateOutgoing(id, r.copy(name = r.name.trim, url = r.url.trim)) *> NoContent())
       )
     )
 
   private def deleteHooksOutgoing(req: Request[IO], id: UUID): IO[Response[IO]] =
-    authed(req)(s =>
-      hooks.outgoingRow(id).flatMap {
-        case None => err(ErrorCode.WebhookNotFound)
-        case Some(h) => checkOutgoing(s, OutgoingHookReq(h.channelId, h.name, h.url, Nil, Nil, h.enabled))(
-            hooks.deleteOutgoing(id) *> activity.audit(
-              Some(s.user.id),
-              s.viaString,
-              "webhook.outgoing.delete",
-              Some(id.toString),
-              Json.obj()
-            ) *> NoContent()
-          )
-      }
+    withOutgoing(req, id)((s, _) =>
+      hooks.deleteOutgoing(id) *> audit(s, "webhook.outgoing.delete", id) *> NoContent()
     )
 
   private def getHooksOutgoingDeliveries(req: Request[IO], id: UUID): IO[Response[IO]] =
-    authed(req)(s =>
-      hooks.outgoingRow(id).flatMap {
-        case None => err(ErrorCode.WebhookNotFound)
-        case Some(h) => checkOutgoing(
-            s,
-            OutgoingHookReq(h.channelId, h.name, h.url, Nil, Nil, h.enabled)
-          )(hooks.deliveries(id, 50).flatMap(Ok(_)))
-      }
-    )
+    withOutgoing(req, id)((_, _) => hooks.deliveries(id, 50).flatMap(Ok(_)))
 
   private def incomingUrl(token: String): String = s"${cfg.publicUrl}/hooks/$token"
 
-  /** 自分が管理できるチャンネル（システム管理者は None = すべて）。 */
+  private def audit(s: AuthSession, action: String, id: UUID, detail: Json = Json.obj()): IO[Unit] =
+    activity.audit(Some(s.user.id), s.viaString, action, Some(id.toString), detail)
+
+  /**
+   * 自分が管理できるチャンネル。システム管理者は None（全体のものと、見られるチャンネルのもの. HookStore.listed）。
+   */
   private def manageable(s: AuthSession): IO[Option[List[UUID]]] =
     if s.canAdmin then IO.pure(None)
     else channels.listForUser(s.user.id).map(cs => Some(cs.filter(_.role.contains(ChannelRole.Admin)).map(_.id)))
 
-  private def validName(n: String): Option[String] = Option.when(n.trim.isEmpty)("名前を入力してください")
+  private def validName(n: String): Option[String] = DisplayName.valid(n, 100).left.toOption
 
   private def validIncoming(r: IncomingHookReq): Option[String] =
-    validName(r.name).orElse(r.iconEmoji.filterNot(HookIcons.valid).map(_ => "選べるアイコンから選んでください"))
+    validName(r.name)
+      .orElse(r.username.map(_.trim).filter(_.nonEmpty).flatMap(DisplayName.valid(_, 80).left.toOption))
+      .orElse(r.iconUrl.filter(_.length > 2000).map(_ => "アイコンの URL が長すぎます"))
+      .orElse(r.iconEmoji.filterNot(HookIcons.valid).map(_ => "選べるアイコンから選んでください"))
+
+  /** 受信の Webhook を管理できるときだけ（そのチャンネルの管理者・システム管理者）。 */
+  private def withIncoming(req: Request[IO], id: UUID)(f: (AuthSession, IncomingRow) => IO[Response[IO]])
+    : IO[Response[IO]] =
+    authed(req)(s =>
+      hooks.incomingRow(id).flatMap {
+        case None => err(ErrorCode.WebhookNotFound)
+        case Some(h) => respond(access.channel(s, h.channelId, Need.Manage))(_ => f(s, h))
+      }
+    )
+
+  /**
+   * 登録済みの送信の Webhook を管理できるときだけ。権限だけを見る（宛先の URL は確かめ直さない.
+   * 宛先が引けなくなった・内部を指すようになった Webhook も、止める・消すことができるように）。
+   */
+  private def withOutgoing(req: Request[IO], id: UUID)(f: (AuthSession, OutgoingRow) => IO[Response[IO]])
+    : IO[Response[IO]] =
+    authed(req)(s =>
+      hooks.outgoingRow(id).flatMap {
+        case None => err(ErrorCode.WebhookNotFound)
+        case Some(h) => canManageOutgoing(s, h.channelId)(f(s, h))
+      }
+    )
+
+  /** 送信の Webhook を扱えるか（全体のものはシステム管理者、チャンネルのものはそのチャンネルの管理者. DM には付けられない）。 */
+  private def canManageOutgoing(s: AuthSession, channelId: Option[UUID])(f: => IO[Response[IO]]): IO[Response[IO]] =
+    channelId match {
+      case None => if s.canAdmin then f else err(ErrorCode.WebhookGlobalAdminOnly)
+      case Some(c) => respond(access.channel(s, c, Need.Manage))(ctx =>
+          if ctx.channel.isDm then err(ErrorCode.WebhookDmNotAllowed) else f
+        )
+    }
+
+  /** 新しく入れる送信の Webhook の値（名前・URL・イベント・宛先のアドレス）と権限を確かめる。 */
+  private def checkNewOutgoing(s: AuthSession, r: OutgoingHookReq)(f: => IO[Response[IO]]): IO[Response[IO]] =
+    validName(r.name).orElse(svc.validUrl(r.url).left.toOption.map(_.message))
+      .orElse(r.events.find(e => !EventKind.webhook.contains(e)).map(e => s"使えないイベントです: $e")) match {
+      case Some(e) => err(ErrorCode.WebhookInvalid, e)
+      case None =>
+        canManageOutgoing(s, r.channelId)(
+          svc.publicHost(r.url).flatMap(ok => if ok then f else err(ErrorCode.WebhookPrivateNetwork))
+        )
+    }
 
   /** 受信の Webhook の本文（JSON、または payload=JSON のフォーム）。 */
   private def payload(req: Request[IO]): IO[Option[Json]] =
@@ -214,23 +205,5 @@ final class HookRoutes(hooks: HookStore,
       parse(t).toOption.orElse(
         UrlForm.decodeString(Charset.`UTF-8`)(t).toOption.flatMap(_.getFirst("payload")).flatMap(p => parse(p).toOption)
       )
-    }
-
-  /** 送信の Webhook を扱えるか（全体のものはシステム管理者、チャンネルのものはそのチャンネルの管理者）。 */
-  private def checkOutgoing(s: AuthSession, r: OutgoingHookReq)(f: => IO[Response[IO]]): IO[Response[IO]] =
-    svc.publicHost(r.url).flatMap(ok =>
-      if !ok then err(ErrorCode.WebhookPrivateNetwork) else checkOutgoing0(s, r)(f)
-    )
-
-  private def checkOutgoing0(s: AuthSession, r: OutgoingHookReq)(f: => IO[Response[IO]]): IO[Response[IO]] =
-    validName(r.name).orElse(svc.validUrl(r.url).left.toOption.map(_.message))
-      .orElse(r.events.find(e => !EventKind.webhook.contains(e)).map(e => s"使えないイベントです: $e")) match {
-      case Some(e) => err(ErrorCode.WebhookInvalid, e)
-      case None => r.channelId match {
-          case None => if s.canAdmin then f else err(ErrorCode.WebhookGlobalAdminOnly)
-          case Some(c) => respond(access.channel(s, c, Need.Manage))(ctx =>
-              if ctx.channel.isDm then err(ErrorCode.WebhookDmNotAllowed) else f
-            )
-        }
     }
 }

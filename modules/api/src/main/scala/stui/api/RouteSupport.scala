@@ -15,11 +15,11 @@ import java.util.UUID
  */
 trait RouteSupport extends RouteHelpers {
   protected def sessions: SessionAuth
-  protected def access: Access2
+  protected def access: ChannelAccess
 
   protected def bodyInvalid: sbirds.shared.ErrorCode = ErrorCode.RequestBodyInvalid
 
-  // 本文の読み取りの途中のエラー（大きすぎる本文を含む）は、これまでどおり RequestBodyInvalid（400）にする
+  // 本文の読み取りの途中のエラー（大きすぎる本文を含む）は RequestBodyInvalid（400）にする
   override protected def bodyKeepsAppError: Boolean = false
 
   /** エラーの応答（コード付きでログに出る）. detail を省くとコードの既定の文言. */
@@ -38,14 +38,20 @@ trait RouteSupport extends RouteHelpers {
   private def readOnlyPost(req: Request[IO]): Boolean = req.method == Method.POST &&
     readOnlyPosts.contains(req.pathInfo.renderString)
 
-  /** ログインしていなければ 401。更新系の要求を read スコープのキーで送ったら 403。 */
+  /**
+   * ログインしていなければ 401。更新系の要求を read スコープのキーで送ったら 403。
+   * OAuth の連携のトークン（chat スコープの無いもの）は、連携向けの API（OAuthPaths）だけ通す（ほかは 403）。
+   */
   protected def authed(req: Request[IO])(f: AuthSession => IO[Response[IO]]): IO[Response[IO]] =
     sessions.fromRequest(req).flatMap {
       case None => err(ErrorCode.NotLoggedIn)
       case Some(s) =>
         // 操作したユーザーを、トレース（スパンの属性）とこの中のログに載せる
         sbirds.observe.Telemetry.withUser(s.user.id.toString, s.user.name) {
-          if !s.canWrite && !Set(Method.GET, Method.HEAD, Method.OPTIONS).contains(req.method) && !readOnlyPost(req)
+          if s.oauthLimited && !OAuthPaths.allowed(req.method, req.pathInfo.renderString) then
+            err(ErrorCode.OAuthScopeDenied)
+          else if !s.canWrite && !Set(Method.GET, Method.HEAD, Method.OPTIONS).contains(req.method) &&
+            !readOnlyPost(req)
           then
             err(ErrorCode.ApiKeyNeedsWrite)
           else f(s)

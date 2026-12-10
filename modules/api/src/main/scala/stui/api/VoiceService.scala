@@ -19,7 +19,7 @@ import scala.concurrent.duration.*
 final class VoiceService(voice: VoiceStore,
                          channels: ChannelStore,
                          chat: ChatService,
-                         access: Access2,
+                         access: ChannelAccess,
                          ice: IceConfig) {
 
   /** 状態がこの間届かなければ外す（画面は15秒ごとに送る）. */

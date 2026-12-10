@@ -57,7 +57,8 @@ object Config {
         case None if devLogin => Right("stui-development-secret")
         case None => Left("APP_SECRET（16文字以上の秘密の値）を設定してください")
       }
-      clients <- sbirds.oauth.OAuthClient.fromEnv()
+      // chat スコープ（本人と同じ範囲. AI エージェントなど）は、クライアントの scopes に書いたときだけ許す
+      clients <- sbirds.oauth.OAuthClient.fromEnv(stui.api.OAuthRoutes.clientRules)
       // RATE_LIMIT_AUTH・RATE_LIMIT_PUBLIC（IP ごとの1分あたりの回数. 0 で制限しない）・TRUSTED_PROXIES
       rate <- sbirds.http.RateLimitConfig.fromEnv()
       // ボイスチャンネルの WebRTC（ICE_SERVERS・TURN_URLS・TURN_SECRET・TURN_TTL_HOURS）

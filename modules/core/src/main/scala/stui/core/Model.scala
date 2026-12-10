@@ -5,9 +5,12 @@ import java.util.UUID
 /** UUID として読めれば Some（読めなければ None）。 */
 def uuidOpt(s: String): Option[UUID] = scala.util.Try(UUID.fromString(s.trim)).toOption
 
-/** APIキーのスコープ。 */
+/**
+ * APIキーのスコープ。Chat は OAuth の連携だけのもの（OAUTH_CLIENTS で許したクライアントに出す）で、
+ * 連携のトークンでも、通知・連携向けの API に限らず本人と同じ範囲（DM・非公開チャンネルの本文、MCP など）を使える。
+ */
 enum Scope {
-  case Read, Write, Admin
+  case Read, Write, Admin, Chat
 }
 
 object Scope {
@@ -15,6 +18,7 @@ object Scope {
     case "read" => Some(Read)
     case "write" => Some(Write)
     case "admin" => Some(Admin)
+    case "chat" => Some(Chat)
     case _ => None
   }
   extension (s: Scope) {
@@ -22,6 +26,7 @@ object Scope {
       case Read => "read"
       case Write => "write"
       case Admin => "admin"
+      case Chat => "chat"
     }
   }
 }
@@ -52,12 +57,19 @@ object AgentAccounts {
   /** ログインで使えない sub（ボット・エージェント）。 */
   def reservedSub(sub: String): Boolean = sub.startsWith("bot:")
 
-  /** 名前の確認（前後の空白を除いて 1〜60 文字、制御文字なし）。正しければ整えた名前。 */
-  def validName(name: String): Either[String, String] = {
+  /** 名前の確認（DisplayName と同じ）。 */
+  def validName(name: String): Either[String, String] = DisplayName.valid(name)
+}
+
+/** 表示名（人・エージェント・Webhook・APIキーなど）の確認。前後の空白を除いて 1〜max 文字、改行・制御文字なし。正しければ整えた名前。 */
+object DisplayName {
+  val MaxLength = 60
+
+  def valid(name: String, max: Int = MaxLength): Either[String, String] = {
     val n = name.trim
     if n.isEmpty then Left("名前を入力してください")
-    else if n.length > 60 then Left("名前は 60 文字以内にしてください")
-    else if n.exists(_.isControl) then Left("名前に制御文字は使えません")
+    else if n.length > max then Left(s"名前は $max 文字以内にしてください")
+    else if n.exists(_.isControl) then Left("名前に改行や制御文字は使えません")
     else Right(n)
   }
 }
@@ -108,6 +120,12 @@ final case class AuthSession(user: User, groups: List[Group], isAdmin: Boolean, 
   def oauthClient: Option[String] = via match {
     case AuthVia.ApiKey(_, _, c, _) => c
     case _ => None
+  }
+
+  /** OAuth の連携のトークンで、使える API を連携向けのものに絞るか（chat スコープの無いもの）。 */
+  def oauthLimited: Boolean = via match {
+    case AuthVia.ApiKey(_, scopes, Some(_), _) => !scopes.contains(Scope.Chat)
+    case _ => false
   }
 
   def scopeStrings: List[String] = via match {

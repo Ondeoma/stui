@@ -55,7 +55,7 @@ final class WebhookService(hooks: HookStore,
         case Some(c) if c.archived => IO.pure(Left(AppError(ErrorCode.ChannelArchived, "チャンネルはアーカイブされています")))
         case Some(c) =>
           val c0 = payload.hcursor
-          val name = str(c0, "username").orElse(h.username).getOrElse(h.name).take(80)
+          val name = str(c0, "username").orElse(h.username).getOrElse(h.name).filterNot(_.isControl).take(80)
           val icon = str(c0, "icon_url").orElse(h.iconUrl).filter(_.startsWith("https://"))
           // 送られてきたアイコン（画像・絵文字）が優先。なければ Webhook に選んだもの
           val sentIcon = str(c0, "icon_url").orElse(str(c0, "icon_emoji"))
@@ -65,19 +65,16 @@ final class WebhookService(hooks: HookStore,
             then h.iconEmoji
             else None)
           users.bot(s"bot:hook:${h.id}", h.name).flatMap(bot =>
-            chat.publish(
+            chat.publishBot(
               c,
               Author(bot, "webhook"),
               RichText.fromMarkdown(md),
-              None,
-              false,
               Json.obj(
                 "username" -> name.asJson,
                 "iconUrl" -> icon.asJson,
                 "iconEmoji" -> emoji.asJson,
                 "hook" -> h.id.asJson
-              ).dropNullValues,
-              "bot"
+              ).dropNullValues
             )
           )
       }
@@ -95,19 +92,16 @@ final class WebhookService(hooks: HookStore,
         channelId.flatTraverse(channels.find).flatMap(_.traverse_ { ch =>
           hooks.outgoingRow(d.webhookId).flatMap(_.traverse_ { h =>
             users.bot(s"bot:outhook:${h.id}", h.name).flatMap(bot =>
-              chat.publish(
+              chat.publishBot(
                 ch,
                 Author(bot, "webhook"),
                 RichText.fromMarkdown(text),
-                thread,
-                false,
                 Json.obj(
-                  "username" -> str(c, "username").getOrElse(h.name).take(80).asJson,
+                  "username" -> str(c, "username").getOrElse(h.name).filterNot(_.isControl).take(80).asJson,
                   "iconUrl" -> str(c, "icon_url").filter(_.startsWith("https://")).asJson,
                   "hook" -> h.id.asJson
-                )
-                  .dropNullValues,
-                "bot"
+                ).dropNullValues,
+                thread
               ).void
             )
           })
@@ -116,12 +110,10 @@ final class WebhookService(hooks: HookStore,
     }.handleErrorWith(e => sbirds.observe.Log.report(ErrorCode.WebhookReplyFailed, e.toString, e))
 
   /**
-   * 送信先が内部のネットワーク（ループバック・プライベート・リンクローカルなど）でないか。名前を引いた結果のすべての IP で確かめる（sbirds.net.NetGuard）。
-   * 開発では WEBHOOK_ALLOW_PRIVATE=true で許す。
+   * 送信先が許された宛先か。名前を引いた結果のすべての IP で確かめる（sbirds.net.NetGuard）。
+   * 既定は外のアドレスだけ。WEBHOOK_ALLOW_PRIVATE でもループバック・リンクローカルは断る（ApiConfig.webhookPolicy）。
    */
-  def publicHost(url: String): IO[Boolean] =
-    if cfg.webhookAllowPrivate then IO.pure(true)
-    else sbirds.net.NetGuard.isAllowed(url, sbirds.net.NetGuard.Policy.publicOnly)
+  def publicHost(url: String): IO[Boolean] = sbirds.net.NetGuard.isAllowed(url, cfg.webhookPolicy)
 
   def send(d: DeliveryRow): IO[(OutboxResult, Option[Int])] =
     publicHost(d.url).flatMap {

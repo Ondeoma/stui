@@ -1,13 +1,12 @@
 package stui.api
 
 import cats.effect.*
-import stui.core.*
 import stui.db.*
 import stui.shared.*
 import sbirds.oauth.OAuthClient
 import sbirds.shared.AppError
 
-import java.time.{LocalDate, ZoneId}
+import java.time.ZoneId
 import java.util.UUID
 import scala.concurrent.duration.*
 
@@ -27,6 +26,15 @@ final case class ApiConfig(adminGroups: Set[String],
                            rateLimit: sbirds.http.RateLimitConfig = sbirds.http.RateLimitConfig(),
                            ice: sbirds.http.IceConfig = sbirds.http.IceConfig()) {
   def service(provider: String): Option[LinkService] = linkServices.find(_.provider == provider)
+
+  /**
+   * 送信の Webhook の宛先の決まり。既定は外のアドレスだけ。WEBHOOK_ALLOW_PRIVATE は社内のネットワーク（プライベートな IP）まで許し、
+   * ループバック・リンクローカル（クラウドのメタデータ）は断る。手元の開発（DEV_LOGIN）のときだけ、どこでも許す。
+   */
+  def webhookPolicy: sbirds.net.NetGuard.Policy =
+    if !webhookAllowPrivate then sbirds.net.NetGuard.Policy.publicOnly
+    else if devLogin then sbirds.net.NetGuard.Policy.allowAll
+    else sbirds.net.NetGuard.Policy(sbirds.net.NetGuard.Allow.Private)
 }
 
 /**
@@ -43,20 +51,11 @@ final case class LinkService(provider: String,
 
 type Res[A] = IO[Either[AppError, A]]
 
-/** 操作する人と、自動化の連鎖の深さ（ルールが別のルールを起動する深さ）。 */
-final case class Op(s: AuthSession, depth: Int = 0) {
-  def userId: UUID = s.user.id
-  def via: String = s.viaString
-  def today: LocalDate = LocalDate.now(Op.zone(s.user.timezone))
-}
-
+/** 利用者の時間帯（読めない値なら Asia/Tokyo）。 */
 object Op {
   def zone(tz: String): ZoneId = scala.util.Try(ZoneId.of(tz)).getOrElse(ZoneId.of("Asia/Tokyo"))
 }
 
-/**
- * *Routes に共通の補助（エラー応答・認証・リクエスト本文・権限の確認）。
- */
 /** 受け取ったファイル（一時ファイル）。 */
 final case class Upload(name: String, contentType: String, path: fs2.io.file.Path, size: Long)
 
@@ -70,17 +69,4 @@ final case class ChannelCtx(channel: ChannelRow, member: Option[MemberRow]) {
   def id: UUID = channel.id
   def isMember: Boolean = member.isDefined
   def isChannelAdmin: Boolean = member.exists(_.role == ChannelRole.Admin)
-}
-
-/** 日付の入力（yyyy-MM-dd）。 */
-object Dates {
-  def parse(s: Option[String], what: String): Either[AppError, Option[LocalDate]] =
-    s.map(_.trim).filter(_.nonEmpty) match {
-      case None => Right(None)
-      case Some(v) =>
-        scala.util.Try(LocalDate.parse(v)).toOption.toRight(AppError(
-          ErrorCode.DateFormatInvalid,
-          s"$what は yyyy-MM-dd で指定してください"
-        )).map(Some(_))
-    }
 }

@@ -8,7 +8,7 @@ import stui.db.*
 import stui.shared.*
 
 /** 自分の営業時間（営業時間外のプッシュ通知は溜めて、営業時間に入ったら送る）と、画面を見ている間のプッシュ通知の設定。 */
-final class WorkHoursRoutes(store: WorkHoursStore, val sessions: SessionAuth, val access: Access2)
+final class WorkHoursRoutes(store: WorkHoursStore, val sessions: SessionAuth, val access: ChannelAccess)
   extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {

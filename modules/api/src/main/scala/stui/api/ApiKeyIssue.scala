@@ -18,8 +18,18 @@ import java.util.UUID
 object ApiKeyIssue {
   def apply(users: UserStore, userId: UUID, r: CreateApiKeyReq, adminScope: Option[AppError]): Res[CreatedApiKeyDto] = {
     val scopes = r.scopes.map(_.trim.toLowerCase).distinct
-    if r.name.trim.isEmpty then IO.pure(Left(AppError(ErrorCode.NameRequired)))
-    else if scopes.isEmpty || !scopes.forall(ApiScope.all.contains) then
+    DisplayName.valid(r.name, 100) match {
+      case Left(m) => IO.pure(Left(AppError(ErrorCode.NameRequired, m)))
+      case Right(name) => issue(users, userId, r.copy(name = name), scopes, adminScope)
+    }
+  }
+
+  private def issue(users: UserStore,
+                    userId: UUID,
+                    r: CreateApiKeyReq,
+                    scopes: List[String],
+                    adminScope: Option[AppError]): Res[CreatedApiKeyDto] =
+    if scopes.isEmpty || !scopes.forall(ApiScope.all.contains) then
       IO.pure(Left(AppError(ErrorCode.ApiKeyScopeInvalid)))
     else
       adminScope.filter(_ => scopes.contains(ApiScope.Admin)) match {
@@ -27,9 +37,8 @@ object ApiKeyIssue {
         case None =>
           val (key, prefix) = ApiKeys.generate()
           val exp = r.expiresInDays.filter(_ > 0).map(d => Instant.now().plusSeconds(d.toLong * 86400))
-          users.createKey(userId, r.name.trim, prefix, Crypto.sha256(key), scopes, exp).map(info =>
+          users.createKey(userId, r.name, prefix, Crypto.sha256(key), scopes, exp).map(info =>
             Right(CreatedApiKeyDto(key, info))
           )
       }
-  }
 }

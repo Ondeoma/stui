@@ -1,7 +1,6 @@
 package stui.api
 
 import cats.effect.*
-import cats.syntax.all.*
 import io.circe.Json
 import io.circe.syntax.*
 import org.http4s.*
@@ -22,7 +21,7 @@ final class MessageRoutes(messages: MessageStore,
                           chat: ChatService,
                           blobs: Option[BlobStore],
                           val sessions: SessionAuth,
-                          val access: Access2,
+                          val access: ChannelAccess,
                           cfg: ApiConfig) extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
@@ -34,8 +33,9 @@ final class MessageRoutes(messages: MessageStore,
     case req @ DELETE -> Root / "api" / "channels" / UuidVar(id) / "draft" => deleteChannelDraft(req, id)
     case req @ GET -> Root / "api" / "drafts" => getDrafts(req)
     case req @ POST -> Root / "api" / "channels" / UuidVar(id) / "files" => postChannelFiles(req, id)
-    case req @ GET -> Root / "api" / "files" / UuidVar(fid) / _ => getFileNamed(req, fid)
-    case req @ GET -> Root / "api" / "files" / UuidVar(fid) => getFile(req, fid)
+    // 末尾のファイル名は、保存したときの名前を URL に出すためだけのもの（どちらも同じ）
+    case req @ GET -> Root / "api" / "files" / UuidVar(fid) / _ => download(req, fid)
+    case req @ GET -> Root / "api" / "files" / UuidVar(fid) => download(req, fid)
     case req @ GET -> Root / "api" / "messages" / UuidVar(id) => getMessage(req, id)
     case req @ PUT -> Root / "api" / "messages" / UuidVar(id) => putMessage(req, id)
     case req @ DELETE -> Root / "api" / "messages" / UuidVar(id) => deleteMessage(req, id)
@@ -114,12 +114,6 @@ final class MessageRoutes(messages: MessageStore,
       }
     )
 
-  private def getFileNamed(req: Request[IO], fid: UUID): IO[Response[IO]] =
-    download(req, fid)
-
-  private def getFile(req: Request[IO], fid: UUID): IO[Response[IO]] =
-    download(req, fid)
-
   private def getMessage(req: Request[IO], id: UUID): IO[Response[IO]] =
     withMessage(req, id, Need.Read)((s, _, _) => messages.view(id, s.user.id).flatMap(v => Ok(v.get)))
 
@@ -189,7 +183,7 @@ final class MessageRoutes(messages: MessageStore,
     authed(req)(s =>
       body[MessageIdsReq](req)(r =>
         if r.ids.size > 200 then err(ErrorCode.TooManyIds, "ids は200件までです")
-        else messages.viewsByIds(r.ids.distinct, s.user.id).flatMap(visible(s, _)).flatMap(Ok(_))
+        else messages.viewsByIds(r.ids.distinct, s.user.id).flatMap(Ok(_))
       )
     )
 
@@ -260,14 +254,6 @@ final class MessageRoutes(messages: MessageStore,
   )
 
   private def rootParam(req: Request[IO]): Option[UUID] = param(req, "rootId").flatMap(uuidOpt)
-
-  /** 見られるメッセージだけに絞る。 */
-  private def visible(s: AuthSession, ms: List[MessageDto]): IO[List[MessageDto]] =
-    ms.map(
-      _.channelId
-    ).distinct.traverse(c => access.channel(s, c, Need.Read).map(r => c -> r.isRight)).map(_.toMap).map(ok =>
-      ms.filter(m => ok.getOrElse(m.channelId, false))
-    )
 
   private def download(req: Request[IO], fid: UUID): IO[Response[IO]] =
     authed(req)(s =>

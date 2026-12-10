@@ -6,5 +6,5 @@ links:                  # 連携して使う相手（相手も入れたときだ
   skea: {scopes: [read]}
   skiwi: {scopes: [read]}
   skawau: {scopes: [read]}
-  skaka: {scopes: [read]}
+  skaka: {scopes: [read, write]}   # 会議室を作る（LinkServiceRoutes）
   skorimako: {scopes: [read]}

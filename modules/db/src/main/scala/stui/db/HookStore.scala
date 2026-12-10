@@ -83,9 +83,17 @@ final class HookStore(xa: Transactor[IO]) extends TxStore(xa) {
       r._15
     )
 
-  /** channelIds が None ならすべて（管理者）。 */
-  def incoming(channelIds: Option[List[UUID]]): IO[List[IncomingHookDto]] = tx(
-    (inSelect ++ channelIds.fold(Fragment.empty)(ids => fr"where h.channel_id = any(${ids.toArray})") ++
+  /**
+   * 一覧の対象。Some(ids) はそのチャンネルのもの。None はシステム管理者の一覧で、全体のものと、viewer が見られるチャンネル
+   * （公開・参加している非公開）のもの（参加していない非公開チャンネルの Webhook の URL・秘密は見せない）。
+   */
+  private def listed(channelIds: Option[List[UUID]], viewer: UUID): Fragment =
+    channelIds.fold(fr"where (h.channel_id is null or" ++ ChannelStore.visibleTo(viewer) ++ fr")")(ids =>
+      fr"where h.channel_id = any(${ids.toArray})"
+    )
+
+  def incoming(channelIds: Option[List[UUID]], viewer: UUID): IO[List[IncomingHookDto]] = tx(
+    (inSelect ++ listed(channelIds, viewer) ++
       fr"order by c.name, h.name")
       .query[InRow].map(inDto).to[List]
   )
@@ -125,11 +133,10 @@ final class HookStore(xa: Transactor[IO]) extends TxStore(xa) {
   def outgoingRow(id: UUID): IO[Option[OutgoingRow]] =
     tx((fr"select" ++ outCols ++ fr"from outgoing_webhook where id = $id").query[OutgoingRow].option)
 
-  /** channelIds が None ならすべて（管理者）。 */
-  def outgoing(channelIds: Option[List[UUID]]): IO[List[OutgoingHookDto]] = tx(
+  def outgoing(channelIds: Option[List[UUID]], viewer: UUID): IO[List[OutgoingHookDto]] = tx(
     (fr"""select h.id, c.id, c.name, c.kind, h.name, h.url, h.secret, h.events, h.trigger_words, h.enabled, u.id, u.name, u.avatar_url, u.is_bot,
             h.created_at from outgoing_webhook h left join channel c on c.id = h.channel_id left join app_user u on u.id = h.created_by""" ++
-      channelIds.fold(Fragment.empty)(ids => fr"where h.channel_id = any(${ids.toArray})") ++ fr"order by h.name")
+      listed(channelIds, viewer) ++ fr"order by h.name")
       .query[(
         UUID,
         Option[UUID],

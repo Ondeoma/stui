@@ -13,7 +13,7 @@ final class SearchRoutes(search: SearchStore,
                          channels: ChannelStore,
                          users: UserStore,
                          val sessions: SessionAuth,
-                         val access: Access2)
+                         val access: ChannelAccess)
   extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {

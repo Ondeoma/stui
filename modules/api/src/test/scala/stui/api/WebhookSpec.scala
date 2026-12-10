@@ -5,14 +5,14 @@ import munit.CatsEffectSuite
 /** 送信の Webhook の宛先の確認（SSRF を防ぐ）。publicHost は設定だけを使うので、ほかの依存は渡さない。 */
 class WebhookSpec extends CatsEffectSuite {
 
-  private def svc(allowPrivate: Boolean) =
+  private def svc(allowPrivate: Boolean, devLogin: Boolean = false) =
     new WebhookService(
       null,
       null,
       null,
       null,
       null,
-      ApiConfig(Set.empty, false, "https://stui.example.com", webhookAllowPrivate = allowPrivate)
+      ApiConfig(Set.empty, false, "https://stui.example.com", webhookAllowPrivate = allowPrivate, devLogin = devLogin)
     )
 
   test("内部のネットワークの宛先は断る") {
@@ -30,8 +30,21 @@ class WebhookSpec extends CatsEffectSuite {
     }
   }
 
-  test("開発では WEBHOOK_ALLOW_PRIVATE で許す") {
-    svc(allowPrivate = true).publicHost("http://localhost:9/hook").map(assert(_))
+  test("WEBHOOK_ALLOW_PRIVATE は社内のネットワークだけ許し、ループバック・メタデータは断る") {
+    val s = svc(allowPrivate = true)
+    for {
+      pr <- s.publicHost("https://10.0.0.5:8443/x")
+      lo <- s.publicHost("https://127.0.0.1/hook")
+      md <- s.publicHost("http://169.254.169.254/latest/meta-data")
+      v6 <- s.publicHost("https://[::1]/x")
+    } yield {
+      assert(pr)
+      assert(!lo && !md && !v6)
+    }
+  }
+
+  test("手元の開発（DEV_LOGIN）で WEBHOOK_ALLOW_PRIVATE ならループバックも許す") {
+    svc(allowPrivate = true, devLogin = true).publicHost("http://localhost:9/hook").map(assert(_))
   }
 
   test("受信の JSON を Markdown にする（attachments も）") {

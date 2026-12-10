@@ -10,7 +10,7 @@ import stui.shared.*
 import java.time.Instant
 
 /** 画面内の通知。 */
-final class NotificationRoutes(activity: ActivityStore, val sessions: SessionAuth, val access: Access2)
+final class NotificationRoutes(activity: ActivityStore, val sessions: SessionAuth, val access: ChannelAccess)
   extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {

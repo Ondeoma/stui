@@ -49,14 +49,11 @@ final class ScheduleService(store: ScheduleStore,
         Some("⏰ **リマインダー**" + (if text.nonEmpty then s": $text" else "")),
         ref.map(m => s"[メッセージを開く](/m/${m.id})")
       ).flatten.mkString("\n\n")
-      res <- chat.publish(
+      res <- chat.publishBot(
         dm,
         Author(bot, "reminder"),
         RichText.fromMarkdown(md),
-        None,
-        false,
-        Json.obj("reminder" -> Json.obj("id" -> r.id.asJson, "messageId" -> r.messageId.asJson)),
-        "bot"
+        Json.obj("reminder" -> Json.obj("id" -> r.id.asJson, "messageId" -> r.messageId.asJson))
       )
       _ <- res.toOption.traverse_(m =>
         notifier.send(

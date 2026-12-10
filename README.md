@@ -106,12 +106,12 @@ java -cp 'dist/lib/*' stui.app.Main
 | `MAIL_DELAY_MINUTES` | 通知からメールを送るまでの分（既定 10。その間に画面で読まれたら送らない） |
 | `MAX_UPLOAD_MB` | 添付の上限（既定 100） |
 | `WEBHOOK_ALLOW_HTTP` | 送信の Webhook の送信先に http:// を許す（開発用） |
-| `WEBHOOK_ALLOW_PRIVATE` | 送信の Webhook の送信先に内部のネットワーク（localhost・プライベートな IP）を許す（開発用。既定では SSRF を防ぐため断る） |
+| `WEBHOOK_ALLOW_PRIVATE` | 送信の Webhook の送信先に社内のネットワーク（プライベートな IP）を許す（既定では SSRF を防ぐため断る）。ループバック・リンクローカル（クラウドのメタデータ）は常に断る（`DEV_LOGIN` の手元の開発のときだけ localhost も許す） |
 | `RATE_LIMIT_AUTH` / `RATE_LIMIT_PUBLIC` | IP ごとの1分あたりの回数の上限。ログインと OAuth の認可の画面（`/auth/…`・`/oauth/authorize`、既定 20）と、OAuth のトークンの発行・失効（`/oauth/token`・`/oauth/revoke`、既定 120）。0 で制限しない。ノードごとに数える。受信の Webhook（`/hooks/…`）と、ログインした人・APIキー（Bot を含む）の API は数えない |
 | `ICE_SERVERS` | ボイスチャンネルの WebRTC の STUN・TURN（JSON。既定 `[{"urls":["stun:stun.l.google.com:19302"]}]`） |
 | `TURN_URLS` / `TURN_SECRET` / `TURN_TTL_HOURS` | TURN サーバー（coturn の `use-auth-secret`）。参加者ごとに一時的な認証情報を作る（既定 12 時間有効）。社外・モバイル回線・厳しいファイアウォールの中からも話せるようにするときに設定する（skaka と同じ TURN サーバーを使える） |
 | `TRUSTED_PROXIES` | リバースプロキシの IP か CIDR（カンマ区切り）。そこから来た要求だけ `X-Forwarded-For` から利用者の IP を読む。リバースプロキシの後ろに置くときは必ず設定する（未設定だと全員がプロキシの IP として数えられ、上限にすぐ達する） |
-| `OAUTH_CLIENTS` | stui を使う兄弟のサービス。`[{"id":"skea","secret":"…（16文字以上）","redirectUri":"https://…/callback","name":"skea","scopes":["read","write"]}]` |
+| `OAUTH_CLIENTS` | stui を使う兄弟のサービス。`[{"id":"skea","secret":"…（16文字以上）","redirectUri":"https://…/callback","name":"skea","scopes":["read","write"]}]`。`scopes` に `chat` を書いたクライアント（skakapo などの AI エージェント）だけが、DM・非公開チャンネルの本文や MCP まで使える（docs/integrations.md） |
 | `SKIWI_*`・`SKAWAU_*`・`SKEA_*`・`SKAKA_*`（`_URL`・`_CLIENT_ID`・`_CLIENT_SECRET`・`_INTERNAL_URL`） | stui から使う兄弟のサービス（リンクの名前・会議室）。[docs/integrations.md](docs/integrations.md) |
 | `NODE_ID` | ノード名（ログ・定期処理のリース） |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` | ログ・メトリクス・トレースの送り先（skorimako の URL と `Authorization=Bearer sko_…`（ingest のキー））。未設定なら送らない。そのほか OpenTelemetry の標準の `OTEL_*` が使える |
@@ -177,7 +177,7 @@ skakapo などの外部の AI エージェントが MCP・REST API を使うた�
 - 中身はボット（`is_bot`）の一種で、sub は `bot:agent:<UUID>`、メールはありません。OIDC・開発用のログインではこの sub にならず
   （OIDC は `bot:` で始まる sub を断る）、同じメールの IdP のユーザーに乗っ取られることもありません。
 - エージェントは**このアカウント自身の権限**で動き、投稿・変更はこのアカウントが行ったものとして記録されます。
-  公開チャンネルにはエージェントが自分で参加できます（`POST /api/channels/{id}/join`）。非公開チャンネルは管理画面の「チャンネルに参加させる」で参加させます。
+  公開チャンネルにはエージェントが自分で参加できます（`POST /api/channels/{id}/join`）。非公開チャンネルは、そのチャンネルのメンバーが追加するか、管理画面の「チャンネルに参加させる」で参加させます（管理画面からは、操作する管理者自身がメンバーの非公開チャンネルだけ）。
   ボットなので通知（メール・プッシュ）は届かず、メンションの候補にも出ません。
 - キーのスコープは `read`・`write` だけです（`admin` は付けられません）。無効にしたアカウントのキー・取り消したキーは使えなくなります。
 - 管理の API（`/api/admin/agents…`）は管理者の画面（Cookie のセッション）からだけ使えます。APIキーでは admin スコープがあっても使えません。
@@ -186,7 +186,7 @@ skakapo などの外部の AI エージェントが MCP・REST API を使うた�
 設定の手順:
 
 1. 「管理」→「エージェント」でアカウントを作る（名前の例: skakapo）。
-2. 「チャンネルに参加させる」で、エージェントに使わせる非公開チャンネルを選ぶ（公開チャンネルはエージェントが自分で参加できる）。
+2. 「チャンネルに参加させる」で、エージェントに使わせる非公開チャンネルを選ぶ（自分が参加している非公開チャンネルだけ選べる。公開チャンネルはエージェントが自分で参加できる）。
 3. 「APIキーを発行」でスコープ（読むだけなら `read`、投稿もさせるなら `read`・`write`）と有効期限を選んで発行し、表示されたキーをコピーする（二度と表示されない）。
 4. skakapo の管理画面の「サービス」→ stui →「エージェント専用アカウント」に貼り付ける。
 

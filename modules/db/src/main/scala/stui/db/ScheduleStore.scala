@@ -36,9 +36,13 @@ final class ScheduleStore(xa: Transactor[IO], messages: MessageStore) extends Tx
   // ---------------------------------------------------------------- リマインダー
 
   def reminders(userId: UUID, includeDone: Boolean): IO[List[ReminderDto]] =
-    tx((fr"select id, text, remind_at, message_id, fired_at is not null, done_at is not null, created_at from reminder where user_id = $userId" ++
-      (if includeDone then Fragment.empty else fr"and done_at is null") ++
-      fr"order by done_at is not null, remind_at").query[(
+    // 今は見られなくなったメッセージ（非公開チャンネルから外されたなど）の抜粋は出さない
+    tx((fr"select r.id, r.text, r.remind_at, case when" ++ ChannelStore.visibleTo(userId) ++
+      fr"""then r.message_id end, r.fired_at is not null, r.done_at is not null, r.created_at
+          from reminder r left join message m on m.id = r.message_id left join channel c on c.id = m.channel_id
+          where r.user_id = $userId""" ++
+      (if includeDone then Fragment.empty else fr"and r.done_at is null") ++
+      fr"order by r.done_at is not null, r.remind_at").query[(
       UUID,
       String,
       Instant,
@@ -87,11 +91,16 @@ final class ScheduleStore(xa: Transactor[IO], messages: MessageStore) extends Tx
     tx((fr"select" ++ cols ++ fr"from scheduled_message where id = $id").query[ScheduledRow].option)
 
   /** 自分が作った定期メッセージ（channelId を付けるとそのチャンネルの全員の分）。 */
+  /** 定期メッセージ。authorId はその人の分（見られるチャンネルのものだけ）、channelId はそのチャンネルの分。 */
   def scheduled(authorId: Option[UUID], channelId: Option[UUID]): IO[List[ScheduledDto]] = tx(
     (fr"""select s.id, c.id, c.name, c.kind, s.root_id, u.id, u.name, u.avatar_url, u.is_bot, s.body, s.frequency, s.run_date, s.run_time,
             s.weekday, s.monthday, s.timezone, s.next_run, s.enabled, s.last_run_at, s.last_error
           from scheduled_message s join channel c on c.id = s.channel_id left join app_user u on u.id = s.author_id""" ++
-      Sql.whereAnd(List(authorId.map(a => fr"s.author_id = $a"), channelId.map(c => fr"s.channel_id = $c")).flatten) ++
+      // 自分の一覧（authorId）は、今も見られるチャンネルのものだけ（外された非公開チャンネルの名前を見せない）
+      Sql.whereAnd(List(
+        authorId.map(a => fr"s.author_id = $a and" ++ ChannelStore.visibleTo(a)),
+        channelId.map(c => fr"s.channel_id = $c")
+      ).flatten) ++
       fr"order by s.enabled desc, s.next_run nulls last")
       .query[(
         UUID,

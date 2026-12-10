@@ -30,7 +30,7 @@ final class LinkServiceRoutes(store: IntegrationTokenStore,
                               cache: LinkServiceRoutes.Cache,
                               chat: ChatService,
                               val sessions: SessionAuth,
-                              val access: Access2,
+                              val access: ChannelAccess,
                               cfg: ApiConfig)
   extends RouteSupport {
   import LinkServiceRoutes.*
@@ -153,7 +153,7 @@ final class LinkServiceRoutes(store: IntegrationTokenStore,
                     // 相手でトークンが失効していたら連携を外す
                     case Right(None) => store.deleteToken(s.user.id, p) *> Ok(LinkTitlesDto(Nil, connected = false))
                     case Left(e) =>
-                      err(ErrorCode.LinkServiceUnreachable, s"$p に問い合わせできませんでした: ${e.getMessage.take(200)}")
+                      unreachable(ErrorCode.LinkServiceUnreachable, s"$p に問い合わせできませんでした", e)
                   }
               }
           }
@@ -191,7 +191,7 @@ final class LinkServiceRoutes(store: IntegrationTokenStore,
                         err(ErrorCode.MeetingServiceLinkExpired)
                     case Right(Left(code)) => err(ErrorCode.MeetingServiceError, s"skaka が $code を返しました")
                     case Left(e) =>
-                      err(ErrorCode.MeetingServiceUnreachable, s"skaka に接続できませんでした: ${e.getMessage.take(200)}")
+                      unreachable(ErrorCode.MeetingServiceUnreachable, "skaka に接続できませんでした", e)
                     case Right(Right(room)) =>
                       val url = room.hcursor.get[String]("url").toOption.filter(u =>
                         u.startsWith("https://") || u.startsWith("http://")
@@ -215,6 +215,10 @@ final class LinkServiceRoutes(store: IntegrationTokenStore,
         }
       }
     )
+
+  /** 連携先に届かなかった。例外の文言（内部の URL・ホスト名）はログにだけ出し、利用者には出さない。 */
+  private def unreachable(code: ErrorCode, message: String, e: Throwable): IO[Response[IO]] =
+    sbirds.observe.Log.report(code, s"$message: $e", e) *> err(code, s"$message（${e.getClass.getSimpleName}）")
 
   private val CacheMillis = 60.seconds.toMillis
 

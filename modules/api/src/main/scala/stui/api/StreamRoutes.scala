@@ -33,7 +33,7 @@ final class StreamRoutes(feed: EventFeed,
                          channels: ChannelStore,
                          voice: VoiceStore,
                          val sessions: SessionAuth,
-                         val access: Access2)
+                         val access: ChannelAccess)
   extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {

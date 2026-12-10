@@ -17,14 +17,15 @@ import java.util.UUID
 /**
  * エージェント専用アカウント（管理画面）。skakapo などの外部の AI エージェントが MCP・REST API を呼ぶための、ログインしないアカウント。
  * 作成・名前の変更・無効化・APIキーの発行と取り消し・チャンネルへの参加。システム管理者が画面（Cookie のセッション）からだけ操作できる。
- * エージェントは自分の権限で動く（公開チャンネルは自分で参加できる。非公開チャンネルはメンバーが追加するか、ここから参加させる）。
+ * エージェントは自分の権限で動く（公開チャンネルは自分で参加できる。非公開チャンネルはメンバーが追加するか、
+ * 操作する管理者自身がメンバーのときだけ、ここから参加させられる。管理者でも、参加していない非公開チャンネルには入れられない）。
  */
 final class AgentRoutes(users: UserStore,
                         channels: ChannelStore,
                         chat: ChatService,
                         activity: ActivityStore,
                         val sessions: SessionAuth,
-                        val access: Access2) extends RouteSupport {
+                        val access: ChannelAccess) extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
     case req @ GET -> Root / "api" / "admin" / "agents" => getAdminAgents(req)
@@ -98,7 +99,7 @@ final class AgentRoutes(users: UserStore,
         if ids.isEmpty then err(ErrorCode.AgentChannelRequired)
         else if ids.size > 100 then err(ErrorCode.AgentTooManyChannels)
         else
-          ids.traverse(channelOf(_, a.id)).flatMap { found =>
+          ids.traverse(joinable(s, _)).flatMap { found =>
             found.sequence match {
               case None => err(ErrorCode.ChannelNotFound)
               case Some(cs) if cs.exists(_.archived) => err(ErrorCode.ChannelArchivedJoin, "アーカイブしたチャンネルには参加させられません")
@@ -138,7 +139,14 @@ final class AgentRoutes(users: UserStore,
   private def audit(s: AuthSession, action: String, target: UUID, detail: Json = Json.obj()): IO[Unit] =
     activity.audit(Some(s.user.id), s.viaString, action, Some(target.toString), detail)
 
-  /** 参加・退出の対象のチャンネル（公開・非公開だけ。DM は見つからない扱い）。 */
+  /**
+   * 参加させられるチャンネル: 公開チャンネルか、操作する管理者がメンバーの非公開チャンネル（DM・見えないものは見つからない扱い）。
+   * 管理者がエージェントを通して、参加していない非公開チャンネルを読めないようにする。
+   */
+  private def joinable(s: AuthSession, id: UUID): IO[Option[ChannelRow]] =
+    access.channel(s, id, Need.Read).map(_.toOption.map(_.channel).filterNot(_.isDm))
+
+  /** 退出の対象のチャンネル（公開・非公開だけ。DM は見つからない扱い. 外すのは、管理者が参加していないチャンネルでもできる）。 */
   private def channelOf(id: UUID, agent: UUID): IO[Option[ChannelRow]] =
     channels.access(id, agent).map(_.map(_._1).filterNot(_.isDm))
 

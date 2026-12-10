@@ -56,9 +56,7 @@ final case class AttachmentRow(id: UUID,
 /** メッセージ・スレッド・リアクション・ピン留め・保存・添付・下書き・変更履歴。 */
 final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
 
-  private val cols =
-    fr"""m.id, m.seq, m.channel_id, m.root_id, m.also_channel, m.author_id, m.kind, m.via, m.body, m.body_text, m.props,
-                          m.reply_count, m.last_reply_at, m.pinned_at, m.created_at, m.edited_at, m.deleted_at"""
+  import MessageStore.cols
 
   def find(id: UUID): IO[Option[MessageRow]] = tx(findC(id))
 
@@ -137,8 +135,11 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
   def view(id: UUID, viewer: UUID): IO[Option[MessageDto]] =
     tx(findC(id).flatMap(_.toList.traverse(r => views(List(r), viewer)).map(_.flatten.headOption)))
 
+  /** ID で読む（viewer が見られるチャンネルのものだけ）。 */
   def viewsByIds(ids: List[UUID], viewer: UUID): IO[List[MessageDto]] = tx(
-    (fr"select" ++ cols ++ fr"from message m where m.id = any(${ids.toArray}) order by m.seq").query[
+    (fr"select" ++ cols ++
+      fr"from message m join channel c on c.id = m.channel_id where m.id = any(${ids.toArray}) and" ++
+      ChannelStore.visibleTo(viewer) ++ fr"order by m.seq").query[
       MessageRow
     ].to[List].flatMap(views(_, viewer))
   )
@@ -361,8 +362,7 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
   /** 保存したメッセージのうち、今も見られるもの（一覧と件数で同じ条件）。 */
   private def savedFrom(userId: UUID): Fragment =
     fr"""from saved_message s join message m on m.id = s.message_id join channel c on c.id = m.channel_id
-       where s.user_id = $userId and m.deleted_at is null
-         and (c.kind = 'public' or exists(select 1 from channel_member cm where cm.channel_id = c.id and cm.user_id = $userId))"""
+       where s.user_id = $userId and m.deleted_at is null and""" ++ ChannelStore.visibleTo(userId)
 
   /** 保存したメッセージ（今も見られるチャンネルのものだけ）。 */
   def saved(userId: UUID, limit: Int): IO[List[(MessageDto, ChannelBrief)]] =
@@ -446,8 +446,9 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
     saveDraft(userId, channelId, rootId, RichText.empty)
 
   def drafts(userId: UUID): IO[List[DraftListItemDto]] = tx(
-    sql"""select c.id, c.name, c.kind, d.root_id, d.body, d.updated_at from message_draft d join channel c on c.id = d.channel_id
-          where d.user_id = $userId order by d.updated_at desc"""
+    // 外された非公開チャンネルの下書きは出さない（今の名前を見せない）
+    (fr"""select c.id, c.name, c.kind, d.root_id, d.body, d.updated_at from message_draft d join channel c on c.id = d.channel_id
+          where d.user_id = $userId and""" ++ ChannelStore.visibleTo(userId) ++ fr"order by d.updated_at desc")
       .query[(UUID, String, String, Option[UUID], Json, Instant)].to[List]
       .map(_.map(r =>
         DraftListItemDto(ChannelBrief(r._1, r._2, r._3), r._4, r._5, RichText.toPlain(r._5).take(200), r._6)
@@ -531,10 +532,9 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
 
   /** メッセージの概要（見られるものだけ）。 */
   def lookup(ids: List[UUID], viewer: UUID): IO[List[(UUID, ChannelBrief, Option[String], String)]] = tx(
-    sql"""select m.id, c.id, c.name, c.kind, u.name, m.body_text from message m join channel c on c.id = m.channel_id
+    (fr"""select m.id, c.id, c.name, c.kind, u.name, m.body_text from message m join channel c on c.id = m.channel_id
           left join app_user u on u.id = m.author_id
-          where m.id = any(${ids.toArray}) and m.deleted_at is null
-            and (c.kind = 'public' or exists(select 1 from channel_member cm where cm.channel_id = c.id and cm.user_id = $viewer))"""
+          where m.id = any(${ids.toArray}) and m.deleted_at is null and""" ++ ChannelStore.visibleTo(viewer))
       .query[(UUID, UUID, String, String, Option[String], String)].to[List]
       .map(_.map(r => (r._1, ChannelBrief(r._2, r._3, r._4), r._5, r._6.take(200))))
   )
@@ -570,4 +570,12 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
 object Files {
   def url(id: UUID, name: String): String =
     s"/api/files/$id/${java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")}"
+}
+
+object MessageStore {
+
+  /** MessageRow の列（メッセージの別名は m）。検索（SearchStore）でも使う。 */
+  val cols: Fragment =
+    fr"""m.id, m.seq, m.channel_id, m.root_id, m.also_channel, m.author_id, m.kind, m.via, m.body, m.body_text, m.props,
+          m.reply_count, m.last_reply_at, m.pinned_at, m.created_at, m.edited_at, m.deleted_at"""
 }

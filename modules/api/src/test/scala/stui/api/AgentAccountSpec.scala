@@ -116,12 +116,27 @@ class AgentAccountSpec extends ApiDbSuite {
         priv = str(r._2, "id")
         r <- call(GET, s"/api/channels/$priv", key = Some(key))
         _ = assertEquals(r._1, Status.NotFound)
+        // 管理者でも、自分が参加していない非公開チャンネルには参加させられない（エージェントを通して読めないように）
+        joinPriv = () =>
+          call(
+            POST,
+            s"/api/admin/agents/$agentId/channels",
+            Some(Json.obj("channelIds" -> List(priv).asJson)),
+            cookie = Some(admin)
+          )
+        r <- joinPriv()
+        _ = assertEquals(r._1, Status.NotFound, r._2.noSpaces)
+        r <- call(GET, s"/api/channels/$priv", key = Some(key))
+        _ = assertEquals(r._1, Status.NotFound)
+        // 管理者がメンバーになれば参加させられる
         r <- call(
           POST,
-          s"/api/admin/agents/$agentId/channels",
-          Some(Json.obj("channelIds" -> List(priv).asJson)),
-          cookie = Some(admin)
+          s"/api/channels/$priv/members",
+          Some(Json.obj("userIds" -> List(adminId).asJson)),
+          cookie = Some(normal)
         )
+        _ = assert(r._1.isSuccess, r._2.noSpaces)
+        r <- joinPriv()
         _ = assertEquals(r._1, Status.Ok, r._2.noSpaces)
         r <- call(GET, s"/api/channels/$priv", key = Some(key))
         _ = assertEquals(r._1, Status.Ok)

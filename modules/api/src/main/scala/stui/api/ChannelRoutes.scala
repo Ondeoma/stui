@@ -22,7 +22,7 @@ final class ChannelRoutes(channels: ChannelStore,
                           chat: ChatService,
                           voice: VoiceService,
                           val sessions: SessionAuth,
-                          val access: Access2) extends RouteSupport {
+                          val access: ChannelAccess) extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
     case req @ GET -> Root / "api" / "channels" => getChannels(req)
@@ -246,7 +246,10 @@ final class ChannelRoutes(channels: ChannelStore,
     channels.get(id, s.user.id).flatMap(_.fold(err(ErrorCode.ChannelNotFound))(Ok(_)))
 
   private def validBookmark(r: BookmarkReq): Option[String] =
-    if r.title.trim.isEmpty then Some("名前を入力してください")
-    else if RichText.safeUrl(r.url).isEmpty || r.url.trim.startsWith("#") then Some("URL は http(s):// か / で始めてください")
-    else None
+    DisplayName.valid(r.title, 200).left.toOption.orElse(
+      Option.when(r.url.length > 2000)("URL は 2000 文字以内にしてください")
+    ).orElse(
+      if RichText.safeUrl(r.url).isEmpty || r.url.trim.startsWith("#") then Some("URL は http(s):// か / で始めてください")
+      else None
+    )
 }

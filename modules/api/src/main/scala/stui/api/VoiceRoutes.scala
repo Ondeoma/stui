@@ -6,7 +6,8 @@ import stui.core.*
 import stui.shared.*
 
 /** ボイスチャンネル（入る・出る・状態・接続の取り決め）. 画面（Cookie のセッション）からだけ使う. */
-final class VoiceRoutes(voice: VoiceService, val sessions: SessionAuth, val access: Access2) extends RouteSupport {
+final class VoiceRoutes(voice: VoiceService, val sessions: SessionAuth, val access: ChannelAccess)
+  extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
     case req @ GET -> Root / "api" / "voice" => getVoice(req)
