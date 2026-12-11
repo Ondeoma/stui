@@ -92,8 +92,8 @@ object Editor {
     Tool(label, title, _.run(cmd(command, args*)), Some(tpe -> args.headOption.getOrElse(js.undefined)))
 
   private val tools: List[Option[Tool]] = List(
-    Some(toggle("<b>B</b>", "太字 (Ctrl+B)", "toggleBold", "bold")),
-    Some(toggle("<i>I</i>", "斜体 (Ctrl+I)", "toggleItalic", "italic")),
+    Some(toggle("<b>B</b>", Keys.label("太字 (Ctrl+B)"), "toggleBold", "bold")),
+    Some(toggle("<i>I</i>", Keys.label("斜体 (Ctrl+I)"), "toggleItalic", "italic")),
     Some(toggle("<s>S</s>", "取り消し線", "toggleStrike", "strike")),
     Some(toggle("&lt;/&gt;", "コード", "toggleCode", "code")),
     None,
@@ -319,6 +319,7 @@ object Editor {
       alert = ((m: String) => Dialog.alert(m)): js.Function1[String, Unit],
       autofocus = autofocus,
       enterSubmit = enterSubmit,
+      enterSends = (() => Keys.enterSends.v): js.Function0[Boolean],
       onSubmit = (() => onSubmit()): js.Function0[Unit],
       onChange = ((j: js.Any) => onChange(fromJs(j))): js.Function1[js.Any, Unit],
       onArrowUp = onArrowUp.fold(null: js.Any)(f => (() => f()): js.Function0[Unit])

@@ -152,6 +152,12 @@ def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
           <button v-for="o in Theme.options" :class='Theme.current.mapC(c => if (c == o._1) "chip active" else "chip")' @click="Theme.set(o._1)">{{ o._2 }}</button>
         </div>
       </div>
+      <div class="field"><span>メッセージの送信（この端末に記憶します）</span>
+        <div class="chips">
+          <button :class='Keys.enterSends.mapC(e => if (e) "chip active" else "chip")' @click="Keys.setEnterSends(true)">Enter で送信・Shift+Enter で改行</button>
+          <button :class='Keys.enterSends.mapC(e => if (e) "chip" else "chip active")' @click="Keys.setEnterSends(false)">{{ Keys.mod }}+Enter で送信・Enter で改行</button>
+        </div>
+      </div>
     </section>
 
     <section class="panel">

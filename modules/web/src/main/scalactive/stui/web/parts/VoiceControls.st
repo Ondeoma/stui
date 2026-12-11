@@ -11,10 +11,10 @@ def shareCls(props: Props) = Voice.sharing.mapC(on => cls(props, if (on) "vc on"
 def cls(props: Props, c: String): String = if (props.large) c + " large" else c
 def micIcon = micOff.mapC(m => if (m) "🔇" else "🎙️")
 def micTitle: CRV[String] = computed {
-  if (Voice.noMic.v) "マイクを使えません" else if (Voice.muted.v) "マイクをオンにする（Ctrl+Shift+M）" else "マイクをオフにする（Ctrl+Shift+M）"
+  if (Voice.noMic.v) "マイクを使えません" else if (Voice.muted.v) Keys.label("マイクをオンにする（Ctrl+Shift+M）") else Keys.label("マイクをオフにする（Ctrl+Shift+M）")
 }
 def deafIcon = Voice.deafened.mapC(d => if (d) "🔕" else "🎧")
-def deafTitle = Voice.deafened.mapC(d => if (d) "スピーカーをオンにする（Ctrl+Shift+D）" else "スピーカーをオフにする（Ctrl+Shift+D）")
+def deafTitle = Voice.deafened.mapC(d => if (d) Keys.label("スピーカーをオンにする（Ctrl+Shift+D）") else Keys.label("スピーカーをオフにする（Ctrl+Shift+D）"))
 def shareTitle = Voice.sharing.mapC(on => if (on) "画面共有をやめる" else "画面を共有する")
 def leaveCls(props: Props) = cls(props, "vc leave")
 </script>

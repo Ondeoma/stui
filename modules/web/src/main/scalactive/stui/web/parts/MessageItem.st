@@ -156,7 +156,7 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
           <div v-if="props.editing" class="edit">
             <RichEditor :content="Some(props.m.body)" :channelId="Some(props.m.channelId)" :autofocus="true" :enterSubmit="true" :upload="Some(uploadImage(props))"
               :onReady="h => s.editor := Some(h)" :onSubmit="_ => saveEdit(s, props)" />
-            <div class="row actions"><span class="muted small grow">Enter で保存・Esc でキャンセル</span>
+            <div class="row actions"><span class="muted small grow">{{ Keys.enterSends.mapC(_ => Keys.saveHint) }}</span>
               <button class="small" @click="props.onEdit(None)">キャンセル</button><button class="primary small" @click="saveEdit(s, props)">保存</button></div>
           </div>
           <div v-if="meeting(props).isDefined" class="meeting">

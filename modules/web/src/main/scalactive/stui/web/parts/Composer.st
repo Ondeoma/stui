@@ -9,7 +9,7 @@ import scala.concurrent.Future
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.util.{Failure, Success}
 
-// メッセージの入力欄（WYSIWYG）. Enter で送信・Shift+Enter で改行. 添付・絵文字・会議・送信の予約.
+// メッセージの入力欄（WYSIWYG）. Enter で送信・Shift+Enter で改行（個人設定で逆にできる. Keys.enterSends）. 添付・絵文字・会議・送信の予約.
 // 入力中の内容は少し間を置いてサーバーに下書きとして保存する（チャンネル＋スレッドごと. 送ると消える）.
 case class Props(channelId: UUID, rootId: Option[UUID] = None, placeholder: String = "", onSent: MessageDto => Unit = _ => (),
                  onEditLast: () => Unit = () => ())
@@ -118,6 +118,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
 def showFiles(s: State) = computed { s.files.v.nonEmpty || s.uploading.v > 0 }
 def toggleTb(s: State): Unit = { s.tb := !s.tb.v; Prefs.set("toolbar", if (s.tb.v) "1" else "0") }
 def boxClass(s: State) = s.tb.mapC(t => if (t) "box" else "box no-tb")
+def hint = Keys.enterSends.mapC(_ => Keys.sendHint)
 def isThread(props: Props): Boolean = props.rootId.isDefined
 def sendClass(s: State) = s.act.busy.mapC(b => if (b) "primary send busy" else "primary send")
 def channelLabel(props: Props): String = Store.channel(props.channelId).map(c => if (ChannelKind.isDm(c.kind)) "DM" else "#" + c.name).getOrElse("チャンネル")
@@ -145,7 +146,7 @@ def channelLabel(props: Props): String = Store.channel(props.channelId).map(c =>
         <button v-if="meetings" class="ghost tb" :title='"Web 会議を始める（" + AppNames.nameOf("skaka") + "）"' @click="meeting(s, props)"><span class="ico ico-video"></span></button>
         <label v-if="isThread(props)" class="also"><input type="checkbox" v-model="s.also"> {{ channelLabel(props) }} にも送信</label>
         <span class="grow"></span>
-        <span v-if="!isThread(props)" class="hint">Enter で送信・Shift+Enter で改行</span>
+        <span v-if="!isThread(props)" class="hint">{{ hint }}</span>
         <button class="ghost tb" title="送信を予約（定期メッセージ）" @click="openSchedule(s)">⏱</button>
         <button :class="sendClass(s)" title="送信" :disabled="s.act.busy" @click="send(s, props)">➤</button>
       </div>

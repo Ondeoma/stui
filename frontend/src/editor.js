@@ -121,7 +121,7 @@ const chainOf = (c, steps) => steps.reduce((acc, [name, ...args]) => acc[name](.
 /**
  * エディタを作る。area に Tiptap の編集欄を作る。
  * opts: { content(JSON|null), placeholder, languages([{id,label}]), cellColors([色名]), onChange(json), onSubmit(), onArrowUp(),
- *         enterSubmit(bool), autofocus(bool), mentions(query) => Promise<[項目]>, channels(query) => Promise<[項目]> | null,
+ *         enterSubmit(bool), enterSends() => bool, autofocus(bool), mentions(query) => Promise<[項目]>, channels(query) => Promise<[項目]> | null,
  *         slashItems(query) => [項目（run(range) を持つ）], popup(空のときの文言) => Suggestion の render, popupOpen() => bool,
  *         upload(file) => Promise<{url, name, image} | null> | null, prompt(message, default) => Promise<string|null>, alert(message) }
  */
@@ -153,7 +153,9 @@ export function createEditor(area, opts) {
     return true
   }
 
-  // チャットの入力欄（enterSubmit）は Enter で送り、Shift+Enter で改行する（コードブロック・候補の一覧の中は除く）
+  // チャットの入力欄（enterSubmit）は Enter で送り、Shift+Enter で改行する（コードブロック・候補の一覧の中は除く）。
+  // enterSends() が false を返す間は、Enter・Shift+Enter は既定のまま（改行）にし、Mod+Enter だけで送る
+  const enterSends = () => !opts.enterSends || opts.enterSends()
   const submitKey = Extension.create({
     name: 'skSubmit',
     // 段落の分割（既定の Enter）より先に動かす。候補の一覧（Suggestion）は popupOpen で避ける
@@ -163,12 +165,12 @@ export function createEditor(area, opts) {
       const keys = { 'Mod-Enter': submit }
       if (opts.enterSubmit) {
         keys.Enter = ({ editor }) => {
-          if (opts.popupOpen() || composing) return false
+          if (!enterSends() || opts.popupOpen() || composing) return false
           if (editor.isActive('codeBlock')) return false
           return submit()
         }
         keys['Shift-Enter'] = ({ editor }) => {
-          if (editor.isActive('codeBlock')) return false
+          if (!enterSends() || editor.isActive('codeBlock')) return false
           if (editor.isActive('listItem') || editor.isActive('taskItem')) return editor.commands.splitListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem')
           return editor.commands.first(({ commands }) => [() => commands.newlineInCode(), () => commands.splitBlock()])
         }

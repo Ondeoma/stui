@@ -56,11 +56,13 @@ def mounted(s: State): Unit = {
     }
     Emojis.load()
   }
-  // Ctrl+K で検索. ボイスチャンネルに入っている間は Ctrl+Shift+M でマイク、Ctrl+Shift+D でスピーカー
+  // Ctrl+K で検索、Ctrl+/ でキー操作と書式の一覧. ボイスチャンネルに入っている間は Ctrl+Shift+M でマイク、Ctrl+Shift+D でスピーカー
   useEventListener[dom.KeyboardEvent](dom.document, "keydown") { e =>
     if ((e.ctrlKey || e.metaKey) && e.key == "k") {
       e.preventDefault()
       Option(dom.document.querySelector(".top .search input")).foreach(_.asInstanceOf[dom.HTMLInputElement].focus())
+    } else if ((e.ctrlKey || e.metaKey) && e.key == "/" && Store.me.v.isDefined) {
+      e.preventDefault(); if (Store.dialog.v.startsWith("help")) Store.dialog := "" else openHelp("keys")
     } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && Voice.channel.v.isDefined && e.key.toLowerCase == "m") {
       e.preventDefault(); Voice.toggleMute()
     } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && Voice.channel.v.isDefined && e.key.toLowerCase == "d") {
@@ -76,6 +78,9 @@ def search(s: State): Unit = {
   val q = s.q.v.trim
   if (q.nonEmpty) Router.go("/search?q=" + Api.enc(q))
 }
+
+/** キー操作（keys）・書式（format）の一覧を開く. */
+def openHelp(tab: String): Unit = Store.dialog := "help:" + tab
 
 def logout(): Unit = Api.logout().onComplete(r => dom.window.location.href = r.getOrElse("/"))
 
@@ -99,9 +104,10 @@ def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
       <header v-if="loggedIn" class="top">
         <button class="ghost icon only-sp" title="チャンネル" @click="Store.sideOpen := !Store.sideOpen.v">☰</button>
         <form class="search" @submit.prevent="search(s)">
-          <input type="search" v-model="s.q" placeholder="検索（例: 障害 in:#開発 from:@山田）  Ctrl+K">
+          <input type="search" v-model="s.q" :placeholder='"検索（例: 障害 in:#開発 from:@山田）  " + Keys.label("Ctrl+K")'>
         </form>
         <button v-if="inVoice" class="ghost icon voice-ind" title="つながっているボイスチャンネルを開く" @click="openVoice()">🔊</button>
+        <button class="ghost icon help" :title='"ショートカット・書式の一覧（" + Keys.label("Ctrl+/") + "）"' @click='openHelp("keys")'>？</button>
         <RouterLink to="/activity" class="icon bell">
           🔔<span v-if="hasUnread" class="dot">{{ unreadLabel }}</span>
         </RouterLink>
@@ -125,6 +131,7 @@ def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
   </div>
   <CreateChannelDialog v-if='Store.dialog.mapC(d => d == "channel" || d == "voice")' />
   <NewDmDialog v-if='Store.dialog.mapC(_ == "dm")' />
+  <HelpDialog v-if='Store.dialog.mapC(_.startsWith("help:"))' />
   <DialogHost />
   <ToastHost />
 </template>
@@ -147,6 +154,7 @@ def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
 .menu-bg { position: fixed; inset: 0; z-index: 199; }
 .side-bg { display: none; }
 .voice-ind { color: #22c55e; }
+.help { font-weight: 700; font-size: 1rem; color: var(--muted); }
 @media (max-width: 760px) {
   .side { position: fixed; top: 0; bottom: 0; left: 0; z-index: 300; transform: translateX(-100%); transition: transform .18s ease-out; width: 82vw; max-width: 300px; }
   .side.open { transform: none; box-shadow: var(--shadow); }

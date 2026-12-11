@@ -37,6 +37,7 @@ case class State(channel: RV[Option[ChannelDto]] = RV(None),
                  bmUrl: RV[String] = RV(""),
                  atBottom: RV[Boolean] = RV(true),
                  scroller: ElementRef[dom.HTMLElement] = ElementRef(),
+                 layout: ElementRef[dom.HTMLElement] = ElementRef(),
                  loadingOlder: RV[Boolean] = RV(false),
                  readTimer: RV[Option[Int]] = RV(None))
 
@@ -44,6 +45,7 @@ def initState() = State()
 
 def mounted(s: State, props: Props): Unit = {
   Store.view(Some(props.channelId))
+  s.layout.foreach(PaneWidth(_))
   Prefs.set("last", props.channelId.toString)
   val target = Router.queryParam("m").v.flatMap(v => scala.util.Try(UUID.fromString(v)).toOption)
   s.readUpTo := Store.channel(props.channelId).map(_.lastReadSeq).getOrElse(Long.MaxValue)
@@ -80,6 +82,7 @@ def loadChannel(s: State, props: Props): Unit =
       s.channel := Some(c)
       pageTitle(Store.title(c))
       Store.view(Some(props.channelId))
+  s.layout.foreach(PaneWidth(_))
     case scala.util.Failure(e) => s.error := e.getMessage
   }
 
@@ -282,11 +285,13 @@ def placeholder(s: State) = s.channel.mapC(_.map(c => s"${if (ChannelKind.isDm(c
 def archived(s: State) = s.channel.mapC(_.exists(_.archived))
 def paneClass(s: State) = s.pane.mapC(p => if (p.isEmpty) "layout" else "layout with-pane")
 def tabCls(s: State, p: String) = s.pane.mapC(x => if (x == p) "ghost hb active" else "ghost hb")
+def resizer(s: State, ev: dom.Event): Unit = s.layout.foreach(PaneWidth.drag(_, ev))
+def resetPane(s: State): Unit = s.layout.foreach(PaneWidth.reset)
 def meetings = Store.config.mapC(_.exists(_.meetings))
 </script>
 
 <template>
-  <div :class="paneClass(s)">
+  <div :class="paneClass(s)" ref="s.layout">
     <section class="chan">
       <header class="chead">
         <div class="ctitle">
@@ -344,10 +349,12 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
     </section>
 
     <aside v-if='s.pane.mapC(_ == "thread")' class="pane">
+      <div class="resizer" title="ドラッグで幅を変える（ダブルクリックで元の幅）" @pointerdown="resizer(s, event)" @dblclick="resetPane(s)"></div>
       <ThreadPane v-for="r in s.thread.mapC(_.toList)" :key="r.toString" :rootId="r" :channelId="props.channelId" :highlight="s.threadHighlight.v"
         :canPost="canPost(s).v" :canManage="canManage(s).v" :onClose="_ => closePane(s, props)" />
     </aside>
     <aside v-if='s.pane.mapC(_ == "pins")' class="pane">
+      <div class="resizer" title="ドラッグで幅を変える（ダブルクリックで元の幅）" @pointerdown="resizer(s, event)" @dblclick="resetPane(s)"></div>
       <div class="phead"><b>📌 ピン留め</b><span class="grow"></span><button class="ghost" @click="closePane(s, props)">✕</button></div>
       <div class="pbody">
         <p v-if="s.pins.mapC(_.isEmpty)" class="muted pad">ピン留めしたメッセージはありません。メッセージの「⋯」→「ピン留め」で追加できます。</p>
@@ -358,6 +365,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
       </div>
     </aside>
     <aside v-if='s.pane.mapC(_ == "members")' class="pane">
+      <div class="resizer" title="ドラッグで幅を変える（ダブルクリックで元の幅）" @pointerdown="resizer(s, event)" @dblclick="resetPane(s)"></div>
       <div class="phead"><b>👤 メンバー（{{ s.members.mapC(_.size.toString) }}）</b><span class="grow"></span><button class="ghost" @click="closePane(s, props)">✕</button></div>
       <div class="pbody">
         <button v-if="memberNotDm(s)" class="small add-m" @click="s.settings := true">＋ メンバーを追加</button>
@@ -410,17 +418,21 @@ h1 { font-size: 1.05rem; margin: 0; white-space: nowrap; overflow: hidden; text-
 .jump { position: absolute; bottom: 9.5rem; left: 50%; transform: translateX(-50%); z-index: 6; }
 .jump button { box-shadow: var(--shadow); border-radius: 999px; background: var(--bg); }
 .joinbar { display: flex; justify-content: center; align-items: center; gap: 1rem; padding: 1rem; border-top: 1px solid var(--line); flex: none; }
-.pane { width: 420px; flex: none; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+.pane { width: var(--pane-w, 420px); max-width: calc(100% - 360px); flex: none; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0;
+  background: var(--bg); position: relative; }
+/* 左端をドラッグして幅を変える（ダブルクリックで元の幅） */
+.resizer { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; z-index: 10; touch-action: none; }
+.resizer:hover, .resizer:active { background: var(--accent-weak); }
 .phead { display: flex; align-items: center; padding: .6rem 1rem; border-bottom: 1px solid var(--line); min-height: 50px; flex: none; }
 .pbody { flex: 1; overflow-y: auto; min-height: 0; padding: .4rem 0; }
 .pin-item { border-bottom: 1px solid var(--line); }
 .member { display: flex; align-items: center; gap: .6rem; padding: .4rem 1rem; cursor: pointer; }
 .member:hover { background: var(--hover); }
 .add-m { margin: .3rem 1rem .6rem; }
-@media (max-width: 1100px) { .pane { width: 360px; } }
 @media (max-width: 900px) {
   .with-pane .chan { display: none; }
-  .pane { width: 100%; border-left: none; }
+  .pane { width: 100%; max-width: none; border-left: none; }
+  .resizer { display: none; }
   .topic { display: none; }
   h1 { max-width: none; }
 }
