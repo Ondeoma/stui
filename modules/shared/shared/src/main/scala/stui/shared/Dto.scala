@@ -872,6 +872,9 @@ final case class WorkHoursDto(enabled: Boolean, days: List[WorkDayDto]) derives 
 /** プッシュ通知の設定. whileViewing が false なら、画面を見ている間は（どの端末にも）プッシュ通知を送らない. */
 final case class PushPrefsDto(whileViewing: Boolean) derives Encoder.AsObject, Decoder
 
+/** 画面の個人設定（どの端末でも同じ）. enterSends が false なら、入力欄の Enter は改行で、Ctrl（Cmd）+Enter で送る. */
+final case class UiPrefsDto(enterSends: Boolean) derives Encoder.AsObject, Decoder
+
 /** 画面を見ているか（見えていて手前にある）. 見ている間は30秒ごとに送る. */
 final case class ViewingReq(viewing: Boolean) derives Encoder.AsObject, Decoder
 

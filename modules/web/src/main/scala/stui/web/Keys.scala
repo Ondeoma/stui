@@ -1,8 +1,11 @@
 package stui.web
 
+import io.circe.syntax.*
 import io.github.ondeoma.scalactive.components.ComponentManager.*
 import org.scalajs.dom
+import stui.shared.UiPrefsDto
 
+import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 
 /**
@@ -28,10 +31,26 @@ object Keys {
   /** "Ctrl+K" のような表記を、この端末の表記にする. */
   def label(keys: String): String = if (mac) keys.replace("Ctrl", "Cmd").replace("Alt", "Option") else keys
 
-  /** Enter で送るか（false なら Enter で改行し、Ctrl+Enter で送る）. この端末に記憶する. */
+  /**
+   * Enter で送るか（false なら Enter で改行し、Ctrl+Enter で送る）. サーバーに保存し、どの端末でも同じにする.
+   * 読み込むまでの間は、この端末で前に読んだ値を使う.
+   */
   val enterSends: RV[Boolean] = RV(Prefs.get("enterSends", "1") == "1")
 
-  def setEnterSends(on: Boolean): Unit = { enterSends := on; Prefs.set("enterSends", if (on) "1" else "0") }
+  private def keep(on: Boolean): Unit = { enterSends := on; Prefs.set("enterSends", if (on) "1" else "0") }
+
+  /** サーバーから読む（ログインした後）. */
+  def load(): Unit = Api.get[UiPrefsDto]("/api/me/ui-prefs").foreach(p => keep(p.enterSends))
+
+  /** 変えて、サーバーに保存する（保存できなければ元に戻す）. */
+  def setEnterSends(on: Boolean): Unit = {
+    val before = enterSends.v
+    keep(on)
+    Api.put[UiPrefsDto]("/api/me/ui-prefs", UiPrefsDto(on).asJson).failed.foreach { e =>
+      keep(before)
+      Toasts.error(e)
+    }
+  }
 
   /** 入力欄の下に出す説明（送る・改行のキー）. */
   def sendHint: String = if (enterSends.v) "Enter で送信・Shift+Enter で改行" else s"$mod+Enter で送信・Enter で改行"

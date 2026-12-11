@@ -55,6 +55,7 @@ def mounted(s: State): Unit = {
       s.ready := true
     }
     Emojis.load()
+    Keys.load()
   }
   // Ctrl+K で検索、Ctrl+/ でキー操作と書式の一覧. ボイスチャンネルに入っている間は Ctrl+Shift+M でマイク、Ctrl+Shift+D でスピーカー
   useEventListener[dom.KeyboardEvent](dom.document, "keydown") { e =>

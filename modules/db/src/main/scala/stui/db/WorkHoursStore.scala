@@ -87,6 +87,16 @@ final class WorkHoursStore(xa: Transactor[IO]) extends TxStore(xa) {
           on conflict (user_id) do update set while_viewing = excluded.while_viewing""".update.run.void
   )
 
+  // ---------------------------------------------------------------- 画面の個人設定
+
+  def uiPrefs(userId: UUID): IO[UiPrefsDto] =
+    tx(sql"select enter_sends from app_user where id = $userId".query[Boolean].option).map(v =>
+      UiPrefsDto(v.getOrElse(true))
+    )
+
+  def setUiPrefs(userId: UUID, p: UiPrefsDto): IO[Unit] =
+    tx(sql"update app_user set enter_sends = ${p.enterSends} where id = $userId".update.run.void)
+
   /** 画面を見ている（seconds 秒後まで）・見ていない. */
   def setViewing(userId: UUID, viewing: Boolean, seconds: Int): IO[Unit] = tx(
     sql"""insert into push_presence (user_id, viewing_until)

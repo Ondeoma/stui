@@ -8,15 +8,15 @@ def initState() = State()
 
 def close(): Unit = Store.dialog := ""
 
-/** 見出しと、（キー, 説明）の並び. */
-def shortcuts: List[(String, List[(String, String)])] = List(
+/** 見出しと、（キー, 説明）の並び. 送信・改行のキーは、今の設定のものだけを出す. */
+def shortcuts = Keys.enterSends.mapC(enterSends => List[(String, List[(String, String)])](
   "画面全体" -> List(
     "Ctrl+K" -> "検索欄に移る",
     "Ctrl+/" -> "この一覧を開く・閉じる",
     "Ctrl+Shift+M" -> "マイクのオン・オフ（ボイスチャンネルに入っている間）",
     "Ctrl+Shift+D" -> "スピーカーのオン・オフ（ボイスチャンネルに入っている間）"
   ),
-  "入力欄" -> ((if (Keys.enterSends.v) List("Enter" -> "送信", "Shift+Enter" -> "改行", "Ctrl+Enter" -> "送信")
+  "入力欄" -> ((if (enterSends) List("Enter" -> "送信", "Shift+Enter" -> "改行")
                 else List("Ctrl+Enter" -> "送信", "Enter" -> "改行")) ++ List(
     "↑" -> "入力欄が空のとき、自分の直前のメッセージを編集する",
     "Esc" -> "編集をやめる・一覧やダイアログを閉じる",
@@ -38,7 +38,7 @@ def shortcuts: List[(String, List[(String, String)])] = List(
     "Ctrl+Z" -> "元に戻す",
     "Ctrl+Shift+Z" -> "やり直す"
   )
-)
+))
 
 /** （打つもの, なるもの, 補足）. */
 def formats: List[(String, String, String)] = List(

@@ -177,4 +177,28 @@ class WorkHoursSpec extends ApiDbSuite {
       } yield ()
     }
   }
+
+  test("画面の個人設定: 既定は Enter で送る. 変えると保存され、ほかの人には響かない") {
+    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
+    else {
+      val xa = xaFixture()
+      val hours = new WorkHoursStore(xa)
+      val (a, b) = (UUID.randomUUID(), UUID.randomUUID())
+      def add(u: UUID) =
+        sql"insert into app_user (id, sub, name) values ($u, ${"test:" + u}, ${"設定"})".update.run.transact(xa)
+      for {
+        _ <- add(a) *> add(b)
+        p0 <- hours.uiPrefs(a)
+        _ = assertEquals(p0, UiPrefsDto(true))
+        _ <- hours.setUiPrefs(a, UiPrefsDto(false))
+        p1 <- hours.uiPrefs(a)
+        _ = assertEquals(p1, UiPrefsDto(false))
+        p2 <- hours.uiPrefs(b)
+        _ = assertEquals(p2, UiPrefsDto(true))
+        _ <- hours.setUiPrefs(a, UiPrefsDto(true))
+        p3 <- hours.uiPrefs(a)
+        _ = assertEquals(p3, UiPrefsDto(true))
+      } yield ()
+    }
+  }
 }
