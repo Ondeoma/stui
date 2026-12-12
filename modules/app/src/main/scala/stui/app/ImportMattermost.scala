@@ -56,7 +56,11 @@ object ImportMattermost extends IOApp {
             srcXa <- Database.transactor(DbConfig(url, user, pass, 2))
             xa <- Database.transactor(target.copy(maxPoolSize = 4))
             blobs <-
-              (if opts.dryRun then None else Config.s3).traverse(c => S3BlobStore.resource(c).evalTap(_.ensureBucket))
+              (if opts.dryRun then None else Config.s3).traverse(c =>
+                S3BlobStore.resource(c).evalTap(_.ensureBucket).evalMap(b =>
+                  Main.scanConfig.map(sbirds.storage.ScanningBlobStore.wrap(b, _))
+                )
+              )
           } yield (srcXa, xa, blobs)
         (if opts.dryRun then IO.unit else Database.migrate(target).void) *>
           resources.use {

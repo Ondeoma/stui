@@ -24,6 +24,12 @@ final class MattermostImporter(src: MattermostSource,
                                log: String => IO[Unit]) {
 
   private def at(ms: Long): Instant = Instant.ofEpochMilli(ms)
+
+  /** ウイルスが見つかったファイルは取り込まずに続ける（ほかの失敗はそのまま止める）。 */
+  private def skipInfected[A](name: String, skipped: A): PartialFunction[Throwable, IO[A]] = {
+    case e: sbirds.shared.AppError if e.code == sbirds.shared.LibErrorCode.FileInfected =>
+      log(s"ウイルスが見つかったため取り込みません: $name（${e.message}）").as(skipped)
+  }
   private val batch = 500
 
   def run(opts: MattermostImportOptions): IO[MattermostImportReport] =
@@ -280,7 +286,7 @@ final class MattermostImporter(src: MattermostSource,
                         created
                       )
                     )
-              }).map(r => if r.isDefined then (1, 0) else (0, 1))
+              }).map(r => if r.isDefined then (1, 0) else (0, 1)).recoverWith(skipInfected(f.name, (0, 1)))
             case (Some(_), None) => IO.pure((0, 1))
             case _ => IO.pure((0, 0))
           }
@@ -305,7 +311,7 @@ final class MattermostImporter(src: MattermostSource,
                   val key = s"emoji/${e.name}-${UUID.randomUUID()}"
                   bs.put(key, FPath.fromNioPath(file), ct) *>
                     store.addEmoji(e.id, e.name, key, ct, users.get(e.creatorId)).map(if _ then 1 else 0)
-                }
+                }.recoverWith(skipInfected(s"絵文字 ${e.name}", 0))
               )
           }
         }.map(_.sum)

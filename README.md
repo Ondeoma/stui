@@ -101,6 +101,7 @@ java -cp 'dist/lib/*' stui.app.Main
 | `APP_SECRET` | 秘密の値の暗号化（兄弟のサービスの OAuth トークン）に使う16文字以上の値 |
 | `STATIC_DIR` | ビルド済みの画面（`dist/static`） |
 | `S3_ENDPOINT` / `S3_BUCKET` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` | 添付ファイル（未設定なら添付は使えない） |
+| `CLAMAV` / `CLAMAV_ON_FAIL` / `CLAMAV_MAX_MB` | 保存の前のウイルスチェック（clamd の `host:port`。未設定なら調べない）。対象は添付ファイル・アバター・絵文字（Mattermost の取り込みを含む。ウイルスのあるものは取り込まずに続ける）。ウイルスなら保存しない（SBL-1101）。clamd につながらないときは `reject`（既定。SBL-9501 で断る）か `allow`（調べずに保存）。`CLAMAV_MAX_MB`（既定 100）より大きいものは調べない |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_TLS` / `SMTP_USER` / `SMTP_PASSWORD` / `MAIL_FROM` | メール（未設定ならメールは送らない） |
 | `TIMEZONE` | 新しいユーザーの既定のタイムゾーン（既定 `Asia/Tokyo`。各ユーザーは個人設定で変えられる。検索の日付・定期メッセージの時刻に使う） |
 | `MAIL_DELAY_MINUTES` | 通知からメールを送るまでの分（既定 10。その間に画面で読まれたら送らない） |
