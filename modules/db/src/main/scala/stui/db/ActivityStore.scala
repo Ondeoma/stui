@@ -177,11 +177,12 @@ final class ActivityStore(xa: Transactor[IO]) extends TxStore(xa) {
     tx(sql"select coalesce((select read_at is not null from notification where id = $id), true)".query[Boolean].unique)
 
   /**
-   * メールを送ってよいか（ユーザーが有効で、その通知の種類のメールを止めていない）。宛先のアドレスを返す。
+   * メールを送ってよいか（ユーザーが有効（IdP で止めていない）で、その通知の種類のメールを止めていない）。宛先のアドレスを返す。
    * 種類は、メールの元の通知（notification.kind）で見る。
    */
   def mailTarget(userId: UUID, notificationId: Option[UUID]): IO[Option[(String, String)]] = tx(
-    sql"""select u.email, u.name from app_user u where u.id = $userId and not u.disabled and not u.is_bot and u.email is not null
+    sql"""select u.email, u.name from app_user u where u.id = $userId and not u.disabled and u.idp_revoked_at is null and not u.is_bot
+          and u.email is not null
           and not exists(select 1 from notify_pref p join notification n on n.kind = p.kind
                          where n.id = $notificationId and p.user_id = u.id and not p.email)"""
       .query[(String, String)].option

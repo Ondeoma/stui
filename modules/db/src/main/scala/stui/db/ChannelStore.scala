@@ -219,12 +219,12 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
     }
   }
 
-  /** 自動参加のチャンネルに、全員（有効な人）を参加させる。 */
+  /** 自動参加のチャンネルに、全員（有効な人. IdP で止めた人は除く）を参加させる。 */
   private def autoJoinAllC(id: UUID, autoJoin: Boolean): ConnectionIO[Unit] =
     if !autoJoin then ().pure[ConnectionIO]
     else
       sql"""with j as (insert into channel_member (channel_id, user_id, last_read_seq)
-                           select $id, u.id, coalesce((select max(seq) from message), 0) from app_user u where not u.disabled and not u.is_bot
+                           select $id, u.id, coalesce((select max(seq) from message), 0) from app_user u where not u.disabled and u.idp_revoked_at is null and not u.is_bot
                            on conflict do nothing returning user_id)
                insert into chat_event (channel_id, kind, user_id) select $id, ${EventKind.MemberJoined}, user_id from j""".update.run.void
 
@@ -280,12 +280,12 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
   def addMembers(channelId: UUID, users: List[UUID], actor: Option[UUID] = None): IO[List[UUID]] =
     tx(activeC(users).flatMap(joinC(channelId, _, ChannelRole.Member, actor)))
 
-  /** そのうち、存在して無効になっていないユーザー。 */
+  /** そのうち、存在して無効になっていないユーザー（IdP で止めた人も除く. 参加させる・DM の相手の候補）。 */
   def activeUsers(users: List[UUID]): IO[List[UUID]] = tx(activeC(users))
 
   private def activeC(users: List[UUID]): ConnectionIO[List[UUID]] =
     if users.isEmpty then List.empty[UUID].pure[ConnectionIO]
-    else sql"select id from app_user where id = any(${users.toArray}) and not disabled".query[UUID].to[List]
+    else (fr"select id from app_user u where id = any(${users.toArray}) and" ++ UserStore.usable).query[UUID].to[List]
 
   /** メンバーを外す。そのチャンネルのボイスにいれば、そこからも外す（外された人が通話に残らないように）。 */
   def removeMember(channelId: UUID, userId: UUID): IO[Boolean] = tx {
@@ -331,15 +331,18 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
     sql"update channel_member set last_read_seq = ${seq - 1} where channel_id = $channelId and user_id = $userId".update.run.void
   )
 
+  /** メンバーの一覧（無効な人は除く. IdP で止めた人は印を付けて残す. 画面はメンションの候補からだけ外す）。 */
   def members(channelId: UUID): IO[List[ChannelMemberDto]] = tx(
-    sql"""select u.id, u.name, u.avatar_url, u.is_bot, cm.role, cm.joined_at from channel_member cm join app_user u on u.id = cm.user_id
+    sql"""select u.id, u.name, u.avatar_url, u.is_bot, cm.role, cm.joined_at, u.idp_revoked_at is not null
+          from channel_member cm join app_user u on u.id = cm.user_id
           where cm.channel_id = $channelId and not u.disabled order by cm.role, u.name"""
-      .query[(UserBrief, String, Instant)].map(ChannelMemberDto.apply).to[List]
+      .query[(UserBrief, String, Instant, Boolean)].map(ChannelMemberDto.apply).to[List]
   )
 
+  /** 通知の宛先（管理者が無効にした人・IdP で止めた人には送らない）. */
   def recipients(channelId: UUID): ConnectionIO[List[Recipient]] =
     sql"""select cm.user_id, cm.notify, cm.muted, u.is_bot from channel_member cm join app_user u on u.id = cm.user_id
-          where cm.channel_id = $channelId and not u.disabled""".query[Recipient].to[List]
+          where cm.channel_id = $channelId and not u.disabled and u.idp_revoked_at is null""".query[Recipient].to[List]
 
   def recipientsIO(channelId: UUID): IO[List[Recipient]] = tx(recipients(channelId))
 

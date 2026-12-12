@@ -121,11 +121,11 @@ object Store {
     Api.me().foreach(m => me := Some(m))
   }
 
-  /** メンションの候補（チャンネルのメンバー）. */
+  /** メンションの候補（チャンネルのメンバー. IdP で止めた人は除く）. */
   def members(channelId: UUID): Future[List[UserBrief]] =
     memberCache.get(channelId) match {
       case Some(a) => Future.successful(a)
-      case None => Api.members(channelId).map(_.map(_.user).filterNot(_.bot)).map { a =>
+      case None => Api.members(channelId).map(_.filterNot(_.idpRevoked).map(_.user).filterNot(_.bot)).map { a =>
           memberCache = memberCache.updated(channelId, a); a
         }
     }

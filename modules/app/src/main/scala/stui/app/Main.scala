@@ -9,7 +9,7 @@ import doobie.implicits.*
 import org.http4s.*
 import org.http4s.ember.client.EmberClientBuilder
 import org.http4s.ember.server.EmberServerBuilder
-import sbirds.http.{Errors, Health, Spa}
+import sbirds.http.{Errors, Health, Spa, UserEventRoutes, UserReconciler}
 import stui.core.ErrorCode
 import stui.api.*
 import sbirds.auth.{IdpDirectory, OidcClient, OidcConfig}
@@ -86,6 +86,9 @@ object Main extends IOApp.Simple {
         mailer = cfg.smtp.map(new SmtpMailer(_))
         feed <- Resource.eval(EventFeed(messages, activity))
         cache <- Resource.eval(LinkServiceRoutes.newCache)
+        directory = new IdpDirectory(http, cfg.oidc)
+        // IdP（sruru）で使えなくなった人を止める（知らせの受け口と、取りこぼしの保険の 1 日 1 回の照らし合わせ. OIDC のときだけ）
+        idpEvents = new IdpUserEvents(users)
         _ <- Resource.eval(startupNotes(cfg))
         loops = List[IO[Unit]](
           notifier.mailLoop(mailer),
@@ -98,13 +101,14 @@ object Main extends IOApp.Simple {
           feed.signalLoop(voiceStore),
           voice.loop,
           purgeLoop(users, activity, messages, blobs, lock)
-        )
+        ) :+ UserReconciler.optional(oidc, http, lock, idpEvents)(users.oidcSubs)
         _ <- loops.traverse_(_.background)
         rest =
           // ロードバランサー用のヘルスチェック。DB（プライマリ）に書けない状態なら 503
           Health.routes(Database.isPrimary(xa), s"ok ${cfg.nodeId}", errorDetail = true) <+>
+            UserEventRoutes.optional(oidc, idpEvents) <+>
             new AuthRoutes(oidc, users, channels, activity, sess, access, cfg.api).routes <+>
-            new UserRoutes(users, activity, blobs, new IdpDirectory(http, cfg.oidc), sess, access).routes <+>
+            new UserRoutes(users, activity, blobs, directory, sess, access).routes <+>
             new EmojiRoutes(emojis, blobs, sess, access).routes <+>
             new AdminRoutes(users, channels, activity, sess, access).routes <+>
             new WorkHoursRoutes(workHours, sess, access).routes <+>

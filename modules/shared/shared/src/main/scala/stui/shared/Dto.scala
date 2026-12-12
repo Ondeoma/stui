@@ -122,7 +122,8 @@ final case class UserDto(id: UUID,
                          disabled: Boolean,
                          bot: Boolean,
                          lastLoginAt: Option[Timestamp],
-                         groups: List[String]) derives Encoder.AsObject, Decoder
+                         groups: List[String],
+                         idpRevoked: Boolean = false) derives Encoder.AsObject, Decoder
 
 final case class MeDto(
   id: UUID,
@@ -268,7 +269,9 @@ final case class VoiceSignalReq(connId: UUID, to: UUID, data: Json) derives Enco
 /** 届いた取り決め（SSE の voice-signal）. id は重複を見分けるための番号. */
 final case class VoiceSignalDto(id: Long, to: UUID, from: UUID, data: Json) derives Encoder.AsObject, Decoder
 
-final case class ChannelMemberDto(user: UserBrief, role: String, joinedAt: Timestamp) derives Encoder.AsObject, Decoder
+/** idpRevoked: IdP（sruru）で止めた人（一覧には出すが、メンションの候補には出さない）. */
+final case class ChannelMemberDto(user: UserBrief, role: String, joinedAt: Timestamp, idpRevoked: Boolean = false)
+  derives Encoder.AsObject, Decoder
 
 final case class AddMembersReq(userIds: List[UUID]) derives Encoder.AsObject, Decoder
 

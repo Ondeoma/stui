@@ -195,7 +195,7 @@ final class HookStore(xa: Transactor[IO]) extends TxStore(xa) {
           where h.enabled and (h.channel_id = $channelId or (h.channel_id is null and $publicChannel))
             and ($publicChannel or h.channel_id is null
                  or exists(select 1 from channel_member cm join app_user u on u.id = cm.user_id
-                           where cm.channel_id = h.channel_id and cm.user_id = h.created_by and not u.disabled))
+                           where cm.channel_id = h.channel_id and cm.user_id = h.created_by and not u.disabled and u.idp_revoked_at is null))
             and (cardinality(h.events) = 0 or $event = any(h.events))
             and (cardinality(h.trigger_words) = 0 or $event <> 'message.created'
                  or exists(select 1 from unnest(h.trigger_words) w where position(lower(w) in lower(${text.getOrElse(
