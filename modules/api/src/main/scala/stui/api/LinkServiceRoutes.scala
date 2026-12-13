@@ -114,7 +114,8 @@ final class LinkServiceRoutes(store: IntegrationTokenStore,
                     else IO.pure(None)
                   )
                   .timeout(15.seconds).handleError(_ => None).flatMap {
-                    case Some(token) => store.saveToken(s.user.id, p, box.encrypt(token)) *> forget(s.user.id, p) *>
+                    case Some(token) => store.saveToken(s.user.id, p, box.encrypt(token, context(s.user.id, p))) *>
+                        forget(s.user.id, p) *>
                         done(p, back, "connected")
                     case None => done(p, back, "error")
                   }
@@ -243,7 +244,11 @@ final class LinkServiceRoutes(store: IntegrationTokenStore,
   private def withService(p: String)(f: LinkService => IO[Response[IO]]): IO[Response[IO]] =
     service(p).fold(err(ErrorCode.LinkServiceNotConfigured, s"$p との連携は設定されていません"))(f)
 
-  private def tokenOf(uid: UUID, p: String): IO[Option[String]] = store.token(uid, p).map(_.flatMap(box.decrypt))
+  private def tokenOf(uid: UUID, p: String): IO[Option[String]] =
+    store.token(uid, p).map(_.flatMap(box.decrypt(_, context(uid, p))))
+
+  /** トークンの暗号化の文脈（lib の LinkClient と同じ. SecretRewrap.IntegrationToken と同じ形）. */
+  private def context(uid: UUID, p: String): String = sbirds.links.LinkClient.tokenContext(uid, p)
 
   private def forget(uid: UUID, p: String): IO[Unit] = cache.update(_.filterNot(k => k._1._1 == p && k._1._2 == uid))
 

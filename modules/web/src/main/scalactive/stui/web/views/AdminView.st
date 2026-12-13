@@ -16,6 +16,7 @@ case class State(tab: RV[String] = RV("users"),
                  hooks: RV[List[OutgoingHookDto]] = RV(Nil),
                  hookName: RV[String] = RV(""),
                  hookUrl: RV[String] = RV(""),
+                 hookSecret: RV[String] = RV(""),
                  audit: RV[List[AuditDto]] = RV(Nil),
                  agents: RV[List[AgentDto]] = RV(Nil),
                  agentName: RV[String] = RV(""),
@@ -102,9 +103,11 @@ def remove(s: State, c: ChannelDto): Unit =
   }
 
 def addHook(s: State): Unit =
-  Toasts.report(Api.post[List[OutgoingHookDto]]("/api/hooks/outgoing", OutgoingHookReq(None, s.hookName.v.trim, s.hookUrl.v.trim, Nil, Nil, true).asJson)) { _ =>
-    s.hookName := ""; s.hookUrl := ""; load(s)
+  Toasts.report(Api.post[List[OutgoingHookDto]]("/api/hooks/outgoing", OutgoingHookReq(None, s.hookName.v.trim, s.hookUrl.v.trim, Nil, Nil, true).asJson)) { hs =>
+    s.hookSecret := OutgoingSecret.of(hs); s.hookName := ""; s.hookUrl := ""; load(s)
   }
+
+def regenerateHook(s: State, h: OutgoingHookDto): Unit = OutgoingSecret.regenerate(h) { secret => s.hookSecret := secret; load(s) }
 
 def removeHook(s: State, h: OutgoingHookDto): Unit = Dialog.confirm(s"Webhook「${h.name}」を削除しますか？", "削除する") {
   Toasts.report(Api.delete(s"/api/hooks/outgoing/${h.id}"))(_ => load(s))
@@ -237,8 +240,12 @@ def me(u: UserDto): Boolean = Store.myId.contains(u.id)
         チャンネルごとの Webhook は、各チャンネルの ⚙ →「連携・定期メッセージ」で設定します。</p>
       <div v-for="h in s.hooks" :key="h.id" class="hook row">
         <b>{{ h.name }}</b><span class="muted small grow">{{ h.url }}</span>
-        <button class="small ghost" @click="Dom.copy(h.secret, &quot;署名の鍵をコピーしました&quot;)">署名の鍵</button>
+        <button class="small ghost" @click="regenerateHook(s, h)">署名の鍵を作り直す</button>
         <button class="small danger" @click="removeHook(s, h)">削除</button>
+      </div>
+      <div v-if="s.hookSecret.mapC(_.nonEmpty)" class="row">
+        <code class="grow">{{ s.hookSecret }}</code><button class="small" @click="Dom.copy(s.hookSecret.v, &quot;署名の鍵をコピーしました&quot;)">コピー</button>
+        <span class="muted small">署名の鍵は今だけ表示されます。控えておいてください。</span>
       </div>
       <form class="row" @submit.prevent="addHook(s)">
         <input type="text" v-model="s.hookName" placeholder="名前"><input type="url" v-model="s.hookUrl" placeholder="https://…" class="grow">

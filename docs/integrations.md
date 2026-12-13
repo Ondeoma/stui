@@ -77,7 +77,7 @@ skaka だけはスコープ `["read", "write"]`（会議室を作るため）、
 
 ### 各ユーザーの連携
 
-個人設定の「{サービス} 連携」で「連携する」を押し、相手の許可画面で許可します。トークンは `APP_SECRET` から作る鍵で AES-GCM 暗号化して保存します。
+個人設定の「{サービス} 連携」で「連携する」を押し、相手の許可画面で許可します。トークンは `APP_SECRET` から作る鍵で AES-GCM 暗号化して保存します（文脈は利用者と相手のサービス。別の行に写しても開けません）。
 
 - `GET /api/integrations/links`: 設定されたサービスと、自分が連携済みか
 - `GET /api/integrations/{サービス}/connect` → 相手の `/oauth/authorize` へ（state と PKCE の verifier は DB に10分）

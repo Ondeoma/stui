@@ -49,7 +49,7 @@ class StoreSpec extends CatsEffectSuite {
           new SearchStore(xa, messages),
           new ScheduleStore(xa, messages),
           new ActivityStore(xa),
-          new HookStore(xa)
+          new HookStore(xa, TestBox.box)
         ))
       }
     }

@@ -31,6 +31,7 @@ final case class AppConfig(port: Int,
                            s3: Option[S3Config],
                            smtp: Option[SmtpConfig],
                            appSecret: String,
+                           appSecretPrevious: List[String] = Nil,
                            nodeId: String,
                            mailDelaySeconds: Int)
 
@@ -64,13 +65,14 @@ object Main extends IOApp.Simple {
         channels = new ChannelStore(xa)
         messages = new MessageStore(xa)
         activity = new ActivityStore(xa)
-        hooks = new HookStore(xa)
+        // 秘密の値の暗号化（APP_SECRET の鍵. 前の鍵は APP_SECRET_PREVIOUS）
+        box = SecretBox(cfg.appSecret, cfg.appSecretPrevious)
+        hooks = new HookStore(xa, box)
         search = new SearchStore(xa, messages)
         schedule = new ScheduleStore(xa, messages)
         emojis = new EmojiStore(xa)
         voiceStore = new VoiceStore(xa)
         lock = new JobLock(xa, cfg.nodeId)
-        box = SecretBox(cfg.appSecret)
         oidc <- Resource.eval(cfg.oidc.traverse(OidcClient.create(_, http)))
         blobs <- blobStore(cfg)
         sess = new SessionAuth(users, cfg.api)
@@ -100,7 +102,9 @@ object Main extends IOApp.Simple {
           feed.loop,
           feed.signalLoop(voiceStore),
           voice.loop,
-          purgeLoop(users, activity, messages, blobs, lock)
+          purgeLoop(users, activity, messages, blobs, lock),
+          // 平文の署名の鍵を暗号化して移し、前の形式・前の鍵の暗号文を書き直す（起動のときに 1 回. 1 ノードだけ）
+          SecretJobs.run(xa, lock, box)
         ) :+ UserReconciler.optional(oidc, http, lock, idpEvents)(users.oidcSubs)
         _ <- loops.traverse_(_.background)
         rest =

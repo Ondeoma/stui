@@ -73,7 +73,8 @@
 1. 開発機で `scripts/dist.sh` → `dist/`（`lib/*.jar` と `static/`）を各 VM の `/opt/stui/releases/<日付>/` に置き、`/opt/stui/current` をシンボリックリンクで向ける。
 2. `useradd -r -s /usr/sbin/nologin stui`。[stui.env](../deploy/vm/stui.env) を `/etc/stui/stui.env`（0600）に、
    [stui.service](../deploy/vm/stui.service) を `/etc/systemd/system/` に置き、`NODE_ID` をノードごとに変える。
-   `APP_SECRET` は3台共通の長いランダム値（`openssl rand -base64 32`）。**変えると保存済みの兄弟のサービスの OAuth トークンを読めなくなる（各ユーザーが連携し直す）。**
+   `APP_SECRET` は3台共通の 32 文字以上のランダム値（`openssl rand -base64 48`）。変えるときは、前の値を `APP_SECRET_PREVIOUS` に入れて全ノードを起動し直す
+   （保存した兄弟のサービスの OAuth トークン・送信の Webhook の署名の鍵を、起動のときに今の鍵で書き直す。ログの `[secret-rewrap]` を確かめてから `APP_SECRET_PREVIOUS` を外す）。
 3. `systemctl enable --now stui`。初回起動時に1台が DB マイグレーションを行う（他は Flyway のロック待ち）。
 4. 確認: `curl http://10.0.0.11:8080/healthz` → `ok stui1`。
 

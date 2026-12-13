@@ -797,6 +797,7 @@ object HookIcons {
       !e.exists(c => (c < 128 && c.isLetter) || c == ':' || c.isWhitespace)
 }
 
+/** 送信の Webhook. secret（署名の鍵）は、作ったとき・作り直したときの応答でだけ返す（一覧などでは空）. */
 final case class OutgoingHookDto(id: UUID,
                                  channel: Option[ChannelBrief],
                                  name: String,

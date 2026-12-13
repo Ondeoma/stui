@@ -117,6 +117,9 @@ final class WebhookService(hooks: HookStore,
 
   def send(d: DeliveryRow): IO[(OutboxResult, Option[Int])] =
     publicHost(d.url).flatMap {
+      // 署名の鍵を開けない（APP_SECRET を変えた・前の値を APP_SECRET_PREVIOUS に入れていない）なら送らない
+      case _ if d.secret.isEmpty =>
+        IO.pure((OutboxResult.Skip("署名の鍵を開けませんでした（署名の鍵を作り直してください）"), None))
       case false => IO.pure((OutboxResult.Skip("送信先が内部のネットワークのため送りませんでした"), None))
       case true => sbirds.observe.Telemetry.span("webhook.deliver", "webhook.event" -> d.event)(deliver(d))
     }.flatTap {

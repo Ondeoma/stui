@@ -20,7 +20,7 @@ val otelInstV = "2.33.1-alpha"
 lazy val sbirdsLib = sys.env
   .get("SBIRDS_LIB")
   .map(p => file(p).getCanonicalFile.toURI)
-  .getOrElse(uri("https://github.com/Ondeoma/sbirds-lib.git#v0.5.24"))
+  .getOrElse(uri("https://github.com/Ondeoma/sbirds-lib.git#v0.5.25"))
 lazy val libSharedJVM = ProjectRef(sbirdsLib, "sharedJVM")
 lazy val libSharedJS = ProjectRef(sbirdsLib, "sharedJS")
 lazy val libObserve = ProjectRef(sbirdsLib, "observe")
@@ -81,7 +81,7 @@ lazy val core = (project in file("modules/core"))
   )
 
 lazy val db = (project in file("modules/db"))
-  .dependsOn(core, libObserve, libDb)
+  .dependsOn(core, auth, libObserve, libDb)
   .settings(commonTest)
   .settings(
     libraryDependencies ++= Seq(

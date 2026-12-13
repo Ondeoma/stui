@@ -168,7 +168,7 @@ class SecuritySpec extends ApiDbSuite {
       import Method.*
       for {
         l <- e.login(s"管理者-$tag", admin = true)
-        id <- new HookStore(xaFixture()).createOutgoing(
+        id <- new HookStore(xaFixture(), TestBox.box).createOutgoing(
           OutgoingHookReq(None, s"hook-$tag", "https://127.0.0.1/hook", List("message.created"), Nil, true),
           "secret",
           l._2
@@ -177,6 +177,101 @@ class SecuritySpec extends ApiDbSuite {
         _ = assertEquals(r._1, Status.Ok, r._2.noSpaces)
         r <- call(DELETE, s"/api/hooks/outgoing/$id", cookie = Some(l._1))
         _ = assertEquals(r._1, Status.NoContent, r._2.noSpaces)
+      } yield ()
+    }
+  }
+
+  /** 前の形（v1: AAD なし、鍵は SHA-256(salt + APP_SECRET)）の暗号文. */
+  private def legacyV1(plain: String): String = {
+    val key =
+      java.security.MessageDigest.getInstance("SHA-256").digest(("stui-secret-box:" + TestBox.secret).getBytes("UTF-8"))
+    val iv = Array.fill[Byte](12)(3)
+    val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+    c.init(
+      javax.crypto.Cipher.ENCRYPT_MODE,
+      new javax.crypto.spec.SecretKeySpec(key, "AES"),
+      new javax.crypto.spec.GCMParameterSpec(128, iv)
+    )
+    "v1:" + java.util.Base64.getEncoder.encodeToString(iv ++ c.doFinal(plain.getBytes("UTF-8")))
+  }
+
+  test("送信の Webhook の署名の鍵: DB には暗号文だけ. 作ったとき・作り直したときだけ返す. 平文・v1 は起動のときに v2 に移す") {
+    if cfg.isEmpty then skip
+    else {
+      val xa = xaFixture()
+      val e = new ApiTestEnv(xa, webhookAllowPrivate = true)
+      val hooks = new HookStore(xa, TestBox.box)
+      val box = TestBox.box
+      val tag = UUID.randomUUID().toString.take(8)
+      import e.call
+      import Method.*
+      def ctx(id: UUID) = sbirds.auth.SecretBox.context("outgoing_webhook", "secret_enc", id)
+      def isV2(v: Option[String]) = v.exists(_.startsWith(box.currentPrefix))
+      def row(id: UUID): IO[(Option[String], Option[String])] =
+        sql"select secret, secret_enc from outgoing_webhook where id = $id".query[(
+          Option[String],
+          Option[String]
+        )].unique
+          .transact(xa)
+      def req(name: String) =
+        Some(OutgoingHookReq(None, name, "https://127.0.0.1/hook", List("message.created"), Nil, true).asJson)
+      for {
+        l <- e.login(s"管理者-$tag", admin = true)
+        r <- call(POST, "/api/hooks/outgoing", req(s"enc-$tag"), cookie = Some(l._1))
+        _ = assertEquals(r._1, Status.Created, r._2.noSpaces)
+        created = r._2.as[List[OutgoingHookDto]].getOrElse(fail(r._2.noSpaces))
+        h = created.find(_.name == s"enc-$tag").getOrElse(fail("no hook"))
+        // 作ったものにだけ署名の鍵を返す
+        _ = assert(h.secret.length >= 24, h)
+        _ = assertEquals(created.filter(_.id != h.id).map(_.secret).filter(_.nonEmpty), Nil)
+        listed <- call(GET, "/api/hooks/outgoing", cookie = Some(l._1))
+        _ = assertEquals(listed._2.as[List[OutgoingHookDto]].map(_.map(_.secret).filter(_.nonEmpty)), Right(Nil))
+        // DB には暗号文（v2）だけ
+        r1 <- row(h.id)
+        _ = assert(r1._1.isEmpty && isV2(r1._2), r1)
+        _ = assertEquals(r1._2.flatMap(box.decrypt(_, ctx(h.id))), Some(h.secret))
+        // 作り直すと、その応答でだけ新しい鍵を返す
+        re <- call(POST, s"/api/hooks/outgoing/${h.id}/secret", cookie = Some(l._1))
+        _ = assertEquals(re._1, Status.Ok, re._2.noSpaces)
+        fresh = re._2.as[List[OutgoingHookDto]].toOption.flatMap(_.find(_.id == h.id)).map(_.secret).getOrElse("")
+        _ = assert(fresh.length >= 24 && fresh != h.secret, re._2.noSpaces)
+        r2 <- row(h.id)
+        _ = assertEquals(r2._2.flatMap(box.decrypt(_, ctx(h.id))), Some(fresh))
+        // 前の形: 平文の列と v1 の暗号文. 起動のときの処理で v2 に移す
+        plain <-
+          hooks.createOutgoing(OutgoingHookReq(None, s"plain-$tag", "https://127.0.0.1/p", Nil, Nil, true), "x", l._2)
+        _ <-
+          sql"update outgoing_webhook set secret = 'legacy-plain', secret_enc = null where id = $plain".update.run.transact(
+            xa
+          )
+        v1 <- hooks.createOutgoing(OutgoingHookReq(None, s"v1-$tag", "https://127.0.0.1/v", Nil, Nil, true), "x", l._2)
+        _ <-
+          sql"update outgoing_webhook set secret_enc = ${legacyV1("legacy-v1")} where id = $v1".update.run.transact(xa)
+        _ <- sql"""insert into integration_token (user_id, provider, token_enc) values (${l._2}, 'skea', ${legacyV1(
+            "old-token"
+          )})
+                   on conflict (user_id, provider) do update set token_enc = excluded.token_enc""".update.run.transact(
+          xa
+        )
+        _ <- SecretJobs.run(xa, new sbirds.db.JobLock(xa, "test-node"), box)
+        p <- row(plain)
+        _ = assert(p._1.isEmpty && isV2(p._2), p)
+        _ = assertEquals(p._2.flatMap(box.decrypt(_, ctx(plain))), Some("legacy-plain"))
+        v <- row(v1)
+        _ = assert(isV2(v._2), v)
+        _ = assertEquals(v._2.flatMap(box.decrypt(_, ctx(v1))), Some("legacy-v1"))
+        it <-
+          sql"select token_enc from integration_token where user_id = ${l._2} and provider = 'skea'".query[String].unique
+            .transact(xa)
+        _ = assertEquals(
+          (
+            isV2(Some(it)),
+            box.decrypt(it, sbirds.links.LinkClient.tokenContext(l._2, "skea"))
+          ),
+          (true, Some("old-token"))
+        )
+        // 別の行の暗号文は開けない
+        _ = assertEquals(p._2.flatMap(box.decrypt(_, ctx(v1))), None)
       } yield ()
     }
   }

@@ -98,7 +98,8 @@ java -cp 'dist/lib/*' stui.app.Main
 | `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | OIDC。Redirect URI は `${PUBLIC_URL}/auth/callback`。ログアウトでは IdP からもログアウトし、`${PUBLIC_URL}/` に戻る（sruru 以外の IdP では、この戻り先も登録する）。sruru のアプリの設定で `user_update_uri` に `${PUBLIC_URL}/auth/user-events` を登録すると、sruru で使えなくなった人（無効化・グループから外れた・同意の取り消し・削除）を自動で止め、戻したら戻す（1 日 1 回の照らし合わせもある。APIキー・連携のトークンは消さずに断る） |
 | `OIDC_GROUPS_CLAIM` | 所属グループのクレーム名（既定 `groups`） |
 | `ADMIN_GROUPS` | システム管理者にするグループ（カンマ区切り）。画面からも管理者を付けられる |
-| `APP_SECRET` | 秘密の値の暗号化（兄弟のサービスの OAuth トークン）に使う16文字以上の値 |
+| `APP_SECRET` | 秘密の値（兄弟のサービスの OAuth トークン・送信の Webhook の署名の鍵）を DB に暗号化して持つ鍵（32 文字以上の乱数. 全ノードで同じ値. 開発用のログインのときだけ省ける） |
+| `APP_SECRET_PREVIOUS` | 前の `APP_SECRET`（カンマ区切り. 入れ替えのときだけ. 起動のときに保存した秘密の値を今の鍵で書き直したら〔ログの `[secret-rewrap]`〕外す） |
 | `STATIC_DIR` | ビルド済みの画面（`dist/static`） |
 | `S3_ENDPOINT` / `S3_BUCKET` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` | 添付ファイル（未設定なら添付は使えない） |
 | `CLAMAV` / `CLAMAV_ON_FAIL` / `CLAMAV_MAX_MB` | 保存の前のウイルスチェック（clamd の `host:port`。未設定なら調べない）。対象は添付ファイル・アバター・絵文字（Mattermost の取り込みを含む。ウイルスのあるものは取り込まずに続ける）。ウイルスなら保存しない（SBL-1101）。clamd につながらないときは `reject`（既定。SBL-9501 で断る）か `allow`（調べずに保存）。`CLAMAV_MAX_MB`（既定 100）より大きいものは調べない |

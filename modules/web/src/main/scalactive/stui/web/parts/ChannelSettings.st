@@ -12,7 +12,7 @@ case class State(tab: RV[String], name: RV[String], topic: RV[String], purpose: 
                  members: RV[List[ChannelMemberDto]] = RV(Nil), incoming: RV[List[IncomingHookDto]] = RV(Nil),
                  outgoing: RV[List[OutgoingHookDto]] = RV(Nil), scheduled: RV[List[ScheduledDto]] = RV(Nil),
                  hookName: RV[String] = RV(""), hookIcon: RV[String] = RV("🤖"), outName: RV[String] = RV(""), outUrl: RV[String] = RV(""),
-                 outWords: RV[String] = RV(""), newUrl: RV[String] = RV(""), editSched: RV[Option[ScheduledDto]] = RV(None),
+                 outWords: RV[String] = RV(""), newUrl: RV[String] = RV(""), newSecret: RV[String] = RV(""), editSched: RV[Option[ScheduledDto]] = RV(None),
                  newSched: RV[Boolean] = RV(false))
 
 def initState(props: Props) = State(RV(if (ChannelKind.isDm(props.channel.kind)) "notify" else "general"), RV(props.channel.name),
@@ -127,9 +127,12 @@ def regenerate(s: State, props: Props, h: IncomingHookDto): Unit = Dialog.confir
 
 def addOutgoing(s: State, props: Props): Unit =
   Toasts.report(Api.post[List[OutgoingHookDto]]("/api/hooks/outgoing", OutgoingHookReq(Some(props.channel.id), s.outName.v.trim, s.outUrl.v.trim,
-    List(EventKind.MessageCreated), s.outWords.v.split("[,、\\s]+").map(_.trim).filter(_.nonEmpty).toList, true).asJson)) { _ =>
-    s.outName := ""; s.outUrl := ""; s.outWords := ""; loadHooks(s, props)
+    List(EventKind.MessageCreated), s.outWords.v.split("[,、\\s]+").map(_.trim).filter(_.nonEmpty).toList, true).asJson)) { hs =>
+    s.newSecret := OutgoingSecret.of(hs); s.outName := ""; s.outUrl := ""; s.outWords := ""; loadHooks(s, props)
   }
+
+def regenerateSecret(s: State, props: Props, h: OutgoingHookDto): Unit =
+  OutgoingSecret.regenerate(h) { secret => s.newSecret := secret; loadHooks(s, props) }
 
 def deleteOutgoing(s: State, props: Props, h: OutgoingHookDto): Unit = Dialog.confirm(s"送信の Webhook「${h.name}」を削除しますか？", "削除する") {
   Toasts.report(Api.delete(s"/api/hooks/outgoing/${h.id}"))(_ => loadHooks(s, props))
@@ -228,8 +231,12 @@ def baseUrl: String = org.scalajs.dom.window.location.origin
         <div v-for="h in s.outgoing" :key="h.id" class="hook">
           <b>{{ h.name }}</b><span class="muted small ell">{{ h.url }}</span>
           <span v-if="h.triggerWords.nonEmpty" class="muted small">（{{ h.triggerWords.mkString("、") }} で始まるもの）</span><span class="grow"></span>
-          <button class="small ghost" @click="Dom.copy(h.secret, &quot;署名の鍵をコピーしました&quot;)">署名の鍵</button>
+          <button class="small ghost" @click="regenerateSecret(s, props, h)">署名の鍵を作り直す</button>
           <button class="small ghost" @click="deleteOutgoing(s, props, h)">削除</button>
+        </div>
+        <div v-if="s.newSecret.mapC(_.nonEmpty)" class="newurl">
+          <code class="grow">{{ s.newSecret }}</code><button class="small" @click="Dom.copy(s.newSecret.v, &quot;署名の鍵をコピーしました&quot;)">コピー</button>
+          <div class="muted small">署名の鍵は今だけ表示されます。控えておいてください。</div>
         </div>
         <form class="row add" @submit.prevent="addOutgoing(s, props)">
           <input type="text" v-model="s.outName" placeholder="名前"><input type="url" v-model="s.outUrl" placeholder="https://…">

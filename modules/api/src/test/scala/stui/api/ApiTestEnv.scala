@@ -34,9 +34,12 @@ trait ApiDbSuite extends CatsEffectSuite {
   override def munitFixtures = if cfg.isDefined then List(xaFixture) else Nil
 }
 
-/** 本番と同じ組み立て（Main.scala）のうち、API のテストで使うルート。 */
-final class ApiTestEnv(xa: doobie.Transactor[IO]) {
-  val api = ApiConfig(Set.empty, false, "http://localhost", devLogin = true)
+/**
+ * 本番と同じ組み立て（Main.scala）のうち、API のテストで使うルート。
+ * webhookAllowPrivate は送信の Webhook の宛先をどこでも許す（開発用のログインと合わせて. 手元の URL で作るテスト用）。
+ */
+final class ApiTestEnv(xa: doobie.Transactor[IO], webhookAllowPrivate: Boolean = false) {
+  val api = ApiConfig(Set.empty, false, "http://localhost", devLogin = true, webhookAllowPrivate = webhookAllowPrivate)
   val users = new UserStore(xa)
   val channels = new ChannelStore(xa)
   val messages = new MessageStore(xa)
@@ -49,7 +52,7 @@ final class ApiTestEnv(xa: doobie.Transactor[IO]) {
     users,
     access,
     new NotifyService(activity, api, 60),
-    new HookStore(xa),
+    new HookStore(xa, TestBox.box),
     activity,
     api
   )
@@ -59,8 +62,8 @@ final class ApiTestEnv(xa: doobie.Transactor[IO]) {
       new EmojiRoutes(new EmojiStore(xa), None, sess, access).routes <+>
       new AdminRoutes(users, channels, activity, sess, access).routes <+>
       new HookRoutes(
-        new HookStore(xa),
-        new WebhookService(new HookStore(xa), users, channels, null, null, api),
+        new HookStore(xa, TestBox.box),
+        new WebhookService(new HookStore(xa, TestBox.box), users, channels, null, null, api),
         channels,
         activity,
         sess,

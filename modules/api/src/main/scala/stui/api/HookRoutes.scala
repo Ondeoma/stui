@@ -33,6 +33,7 @@ final class HookRoutes(hooks: HookStore,
     case req @ GET -> Root / "api" / "hooks" / "outgoing" => getHooksOutgoing(req)
     case req @ POST -> Root / "api" / "hooks" / "outgoing" => postHooksOutgoing(req)
     case req @ PUT -> Root / "api" / "hooks" / "outgoing" / UuidVar(id) => putHooksOutgoing(req, id)
+    case req @ POST -> Root / "api" / "hooks" / "outgoing" / UuidVar(id) / "secret" => postHooksOutgoingSecret(req, id)
     case req @ DELETE -> Root / "api" / "hooks" / "outgoing" / UuidVar(id) => deleteHooksOutgoing(req, id)
     case req @ GET -> Root / "api" / "hooks" / "outgoing" / UuidVar(id) / "deliveries" =>
       getHooksOutgoingDeliveries(req, id)
@@ -108,6 +109,7 @@ final class HookRoutes(hooks: HookStore,
   private def getHooksOutgoing(req: Request[IO]): IO[Response[IO]] =
     authed(req)(s => manageable(s).flatMap(ids => hooks.outgoing(ids, s.user.id).flatMap(Ok(_))))
 
+  // 作る. 応答は一覧で、署名の鍵は作ったものにだけ入れる（ほかでは返さない）
   private def postHooksOutgoing(req: Request[IO]): IO[Response[IO]] =
     authed(req)(s =>
       body[OutgoingHookReq](req)(r =>
@@ -115,11 +117,24 @@ final class HookRoutes(hooks: HookStore,
           val secret = Crypto.randomToken(24)
           hooks.createOutgoing(r.copy(name = r.name.trim, url = r.url.trim), secret, s.user.id).flatTap(id =>
             audit(s, "webhook.outgoing.create", id, Json.obj("name" -> r.name.asJson))
-          ) *>
-            manageable(s).flatMap(ids => hooks.outgoing(ids, s.user.id).flatMap(Created(_)))
+          ).flatMap(id =>
+            manageable(s).flatMap(ids => hooks.outgoing(ids, s.user.id)).map(withSecret(id, secret)).flatMap(Created(_))
+          )
         }
       )
     )
+
+  // 署名の鍵を作り直す（前の鍵は使えなくなる. 新しい鍵は、この応答でだけ返す）
+  private def postHooksOutgoingSecret(req: Request[IO], id: UUID): IO[Response[IO]] =
+    withOutgoing(req, id) { (s, _) =>
+      val secret = Crypto.randomToken(24)
+      hooks.setOutgoingSecret(id, secret) *> audit(s, "webhook.outgoing.secret", id) *>
+        manageable(s).flatMap(ids => hooks.outgoing(ids, s.user.id)).map(withSecret(id, secret)).flatMap(Ok(_))
+    }
+
+  /** 一覧のうち、その Webhook にだけ署名の鍵を入れる. */
+  private def withSecret(id: UUID, secret: String)(hs: List[OutgoingHookDto]): List[OutgoingHookDto] =
+    hs.map(h => if h.id == id then h.copy(secret = secret) else h)
 
   private def putHooksOutgoing(req: Request[IO], id: UUID): IO[Response[IO]] =
     withOutgoing(req, id)((s, _) =>

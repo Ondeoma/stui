@@ -76,7 +76,7 @@ stui はチームのためのコミュニケーションツールです（チャ
 - `reminder(user_id, text, message_id, remind_at, fired_at, done_at)`
 - `scheduled_message(channel_id, author_id, root_id, body, frequency, run_date, run_time, weekday, monthday, timezone, next_run, enabled, last_error)`
 - `notification(user_id, kind, channel_id, message_id, actor_id, title, body, read_at)`、`notify_pref`、`mail_outbox(…, notification_id)`
-- `incoming_webhook(channel_id, name, token_hash, username, icon_url, icon_emoji)`、`outgoing_webhook(channel_id, url, secret, events, trigger_words)`、`webhook_delivery`
+- `incoming_webhook(channel_id, name, token_hash, username, icon_url, icon_emoji)`、`outgoing_webhook(channel_id, url, secret_enc, events, trigger_words)`（署名の鍵は `APP_SECRET` の鍵で暗号化して持ち、作ったとき・作り直したとき〔`POST /api/hooks/outgoing/{id}/secret`〕の応答でだけ返す。V13 より前の平文の `secret` は、起動のときに `SecretJobs` が暗号化して移す）、`webhook_delivery`
 - `custom_emoji`、`oauth_code`、`integration_token`、`integration_state`、`job_lock`、`audit_log`
 
 ## 4. 認証・認可
