@@ -53,7 +53,9 @@ final class AppRoutes(channels: ChannelStore,
                 str(j, "channel") match {
                   case Some(ch) =>
                     val target =
-                      uuidOpt(ch).fold(channels.byName(ch.stripPrefix("#")).map(_.map(_.id)))(id => IO.pure(Some(id)))
+                      uuidOpt(ch).fold(channels.byName(ch.stripPrefix("#"), s.user.id).map(_.map(_.id)))(id =>
+                        IO.pure(Some(id))
+                      )
                     target.flatMap {
                       case None => err(ErrorCode.ChannelNotFound)
                       case Some(cid) =>

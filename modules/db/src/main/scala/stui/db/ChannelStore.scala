@@ -48,8 +48,14 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
     Option[ChannelRow]
   ] = (fr"select" ++ cols ++ fr"from channel c where c.id = $id").query[ChannelRow].option
 
-  def byName(name: String): IO[Option[ChannelRow]] = tx((fr"select" ++ cols ++
-    fr"from channel c where lower(c.name) = lower($name) and c.kind in ('public', 'private')").query[ChannelRow].option)
+  /**
+   * 名前でチャンネルを探す（viewer が見られるものだけ）。非公開チャンネルは名前が重なることがあるので、
+   * 公開チャンネル（名前は重ならない）を先に、次に参加している非公開チャンネルの古いものから選ぶ。
+   */
+  def byName(name: String, viewer: UUID): IO[Option[ChannelRow]] = tx((fr"select" ++ cols ++
+    fr"from channel c where lower(c.name) = lower($name) and c.kind in ('public', 'private') and" ++
+    ChannelStore.visibleTo(viewer) ++
+    fr"order by c.kind = 'public' desc, c.created_at, c.id limit 1").query[ChannelRow].option)
 
   def memberC(channelId: UUID, userId: UUID): ConnectionIO[Option[MemberRow]] =
     sql"select role, notify, muted, last_read_seq from channel_member where channel_id = $channelId and user_id = $userId".query[
@@ -191,7 +197,12 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
             select user_id from j""".query[UUID].to[List].map(js => us.filter(js.toSet))
   }
 
-  /** チャンネルを作る（作った人は管理者）。名前が重なれば Conflict。 */
+  /** 公開チャンネルの名前が使われているか（except は除くチャンネル）。非公開チャンネルは名前が重なってよい。 */
+  private def publicNameTakenC(name: String, except: Option[UUID] = None): ConnectionIO[Boolean] =
+    (fr"select exists(select 1 from channel where lower(name) = lower($name) and kind = 'public'" ++
+      except.fold(Fragment.empty)(id => fr"and id <> $id") ++ fr")").query[Boolean].unique
+
+  /** チャンネルを作る（作った人は管理者）。公開チャンネルの名前が重なれば Conflict。 */
   def create(name: String,
              kind: String,
              topic: String,
@@ -201,9 +212,7 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
              autoJoin: Boolean = false,
              voice: Boolean = false)
     : IO[Either[AppError, ChannelRow]] = tx {
-    sql"select exists(select 1 from channel where lower(name) = lower($name) and kind in ('public', 'private'))".query[
-      Boolean
-    ].unique.flatMap {
+    (if kind == ChannelKind.Public then publicNameTakenC(name) else false.pure[ConnectionIO]).flatMap {
       case true => fail(AppError(ErrorCode.ChannelNameTaken, s"「$name」という名前のチャンネルはすでにあります"))
       case false =>
         val id = UUID.randomUUID()
@@ -247,10 +256,13 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
   }
 
   def update(id: UUID, r: UpdateChannelReq, name: Option[String]): IO[Either[AppError, Unit]] = tx {
+    // 重なりを断るのは、変えた後も公開のチャンネルだけ（公開 → 非公開の変更しかないので、種類の変更で重なることはない）
     val dup = name.fold(false.pure[ConnectionIO])(n =>
-      sql"select exists(select 1 from channel where lower(name) = lower($n) and kind in ('public', 'private') and id <> $id)".query[
-        Boolean
-      ].unique
+      findC(id).flatMap(c =>
+        if c.exists(_.kind == ChannelKind.Public) && !r.kind.contains(ChannelKind.Private) then
+          publicNameTakenC(n, Some(id))
+        else false.pure[ConnectionIO]
+      )
     )
     dup.flatMap {
       case true => fail(AppError(ErrorCode.ChannelNameTaken, s"「${name.getOrElse("")}」という名前のチャンネルはすでにあります"))

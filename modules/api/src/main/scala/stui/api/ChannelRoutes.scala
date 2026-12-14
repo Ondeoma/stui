@@ -73,7 +73,7 @@ final class ChannelRoutes(channels: ChannelStore,
 
   private def getChannelsByName(req: Request[IO], name: String): IO[Response[IO]] =
     authed(req)(s =>
-      channels.byName(name).flatMap {
+      channels.byName(name, s.user.id).flatMap {
         case None => err(ErrorCode.ChannelNotFound)
         case Some(c) => respond(access.channel(s, c.id, Need.Read))(_ => channelDto(c.id, s))
       }

@@ -43,8 +43,9 @@ final class SearchStore(xa: Transactor[IO], messages: MessageStore) extends TxSt
                 where c.kind in ('dm', 'group')""".query[UUID].to[List]
         )
       case None =>
-        sql"select id from channel where kind in ('public', 'private') and (lower(name) = lower($v) or name ilike ${"%" +
-            v + "%"})".query[UUID].to[List]
+        // 見られるチャンネルだけ（非公開チャンネルは名前が重なることがある）
+        (sql"select c.id from channel c where c.kind in ('public', 'private') and (lower(c.name) = lower($v) or c.name ilike ${"%" +
+            v + "%"}) and" ++ ChannelStore.visibleTo(viewer)).query[UUID].to[List]
     }
 
   private def mentionCond(ids: List[UUID]): Fragment =
