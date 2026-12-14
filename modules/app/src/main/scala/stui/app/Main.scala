@@ -96,6 +96,7 @@ object Main extends IOApp.Simple {
         directory = new IdpDirectory(http, cfg.oidc)
         // IdP（sruru）で使えなくなった人を止める（知らせの受け口と、取りこぼしの保険の 1 日 1 回の照らし合わせ. OIDC のときだけ）
         idpEvents = new IdpUserEvents(users)
+        tokens = new IntegrationTokenStore(xa)
         _ <- Resource.eval(startupNotes(cfg))
         loops = List[IO[Unit]](
           notifier.mailLoop(mailer),
@@ -109,7 +110,9 @@ object Main extends IOApp.Simple {
           voice.loop,
           purgeLoop(users, activity, messages, blobs, lock),
           // 平文の署名の鍵を暗号化して移し、前の形式・前の鍵の暗号文を書き直す（起動のときに 1 回. 1 ノードだけ）
-          SecretJobs.run(xa, lock, box)
+          SecretJobs.run(xa, lock, box),
+          // 保存した連携のトークンが、連携を始めた利用者のものかを確かめる（別のアカウントで許可されたものを消す）
+          LinkServiceRoutes.accountCheck(cfg.api, http, tokens, box, lock)
         ) :+ UserReconciler.optional(oidc, http, lock, idpEvents)(users.oidcSubs)
         _ <- loops.traverse_(_.background)
         rest =
@@ -139,7 +142,7 @@ object Main extends IOApp.Simple {
               cfg.api
             ).routes <+>
             new LinkServiceRoutes(
-              new IntegrationTokenStore(xa),
+              tokens,
               http,
               box,
               cache,

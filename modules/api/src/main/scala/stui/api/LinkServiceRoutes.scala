@@ -32,21 +32,7 @@ final class LinkServiceRoutes(store: IntegrationTokenStore,
   extends RouteSupport {
   import LinkServiceRoutes.*
 
-  private val links: Map[String, LinkClient] = cfg.linkServices.map(c =>
-    c.provider -> new LinkClient(
-      sbirds.links.LinkConfig(
-        c.provider,
-        c.url,
-        c.apiUrl,
-        c.clientId,
-        c.clientSecret,
-        kinds.get(c.provider).fold("read")(_.scope)
-      ),
-      http,
-      store,
-      box
-    )
-  ).toMap
+  private val links: Map[String, LinkClient] = clients(cfg, http, store, box)
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
 
@@ -59,6 +45,9 @@ final class LinkServiceRoutes(store: IntegrationTokenStore,
 
   /** 連携の入口のうち stui で決めること（Cookie のセッションだけ・戻り先・名前のキャッシュを捨てる）。 */
   private object site extends LinkSite {
+
+    // 連携を始めた利用者の IdP の sub（相手に login_hint で渡し、トークンの持ち主と照らす）
+    def subOf(uid: UUID): IO[Option[String]] = store.subOf(uid)
     def publicUrl: String = cfg.publicUrl
     def link(p: String): Option[LinkClient] = links.get(p)
     def withUser(req: Request[IO])(f: UUID => IO[Response[IO]]): IO[Response[IO]] = sessionOnly(req)(s => f(s.user.id))
@@ -166,6 +155,32 @@ final class LinkServiceRoutes(store: IntegrationTokenStore,
 }
 
 object LinkServiceRoutes {
+
+  /** 設定された連携先の LinkClient（連携先 → クライアント）. */
+  def clients(cfg: ApiConfig, http: Client[IO], store: IntegrationTokenStore, box: SecretBox): Map[String, LinkClient] =
+    cfg.linkServices.map(c =>
+      c.provider -> new LinkClient(
+        sbirds.links.LinkConfig(
+          c.provider,
+          c.url,
+          c.apiUrl,
+          c.clientId,
+          c.clientSecret,
+          kinds.get(c.provider).fold("read")(_.scope)
+        ),
+        http,
+        store,
+        box
+      )
+    ).toMap
+
+  /** 保存した連携のトークンの持ち主を確かめ、連携を始めた利用者と違うものを消す（起動の後と 1 日 1 回. 1 ノードだけ）. */
+  def accountCheck(cfg: ApiConfig,
+                   http: Client[IO],
+                   store: IntegrationTokenStore,
+                   box: SecretBox,
+                   lock: sbirds.db.JobLock): IO[Nothing] =
+    sbirds.links.LinkAccountCheck.run(clients(cfg, http, store, box).values.toList, store.subOf(_), Some(lock))
 
   /** リンク先の名前の覚え（(サービス, ユーザー, ID) → (期限, 名前)）。 */
   type Cache = LinkTitles[String, LinkTitleDto]
