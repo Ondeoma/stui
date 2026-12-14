@@ -63,7 +63,7 @@ object Config {
       rate <- sbirds.http.RateLimitConfig.fromEnv()
       // ボイスチャンネルの WebRTC（ICE_SERVERS・TURN_URLS・TURN_SECRET・TURN_TTL_HOURS）
       ice <- sbirds.http.IceConfig.fromEnv()
-      tz <- opt("TIMEZONE").getOrElse("Asia/Tokyo") match {
+      tz <- opt("TIMEZONE").getOrElse(sbirds.http.TimeZones.Default) match {
         case z if scala.util.Try(java.time.ZoneId.of(z)).isSuccess => Right(z)
         case z => Left(s"TIMEZONE が正しくありません: $z（例: Asia/Tokyo）")
       }

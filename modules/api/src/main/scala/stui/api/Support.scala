@@ -1,10 +1,8 @@
 package stui.api
 
-import cats.effect.*
 import stui.db.*
 import stui.shared.*
 import sbirds.oauth.OAuthClient
-import sbirds.shared.AppError
 
 import java.time.ZoneId
 import java.util.UUID
@@ -17,7 +15,7 @@ final case class ApiConfig(adminGroups: Set[String],
                            cookieName: String = "stui_session",
                            devLogin: Boolean = false,
                            maxUploadBytes: Long = 100L * 1024 * 1024,
-                           timezone: String = "Asia/Tokyo",
+                           timezone: String = sbirds.http.TimeZones.Default,
                            webhookAllowHttp: Boolean = false,
                            webhookAllowPrivate: Boolean = false,
                            version: String = "0.1.0",
@@ -64,15 +62,16 @@ final case class LinkService(provider: String,
   def apiUrl: String = internalUrl.getOrElse(url)
 }
 
-type Res[A] = IO[Either[AppError, A]]
+/** 処理の結果（失敗は AppError. sbirds.http.Res）. */
+export sbirds.http.Res
 
 /** 利用者の時間帯（読めない値なら Asia/Tokyo）。 */
 object Op {
-  def zone(tz: String): ZoneId = scala.util.Try(ZoneId.of(tz)).getOrElse(ZoneId.of("Asia/Tokyo"))
+  def zone(tz: String): ZoneId = sbirds.http.TimeZones.of(tz)
 }
 
-/** 受け取ったファイル（一時ファイル）。 */
-final case class Upload(name: String, contentType: String, path: fs2.io.file.Path, size: Long)
+/** 受け取ったファイル（一時ファイル. sbirds.http.Upload）。 */
+export sbirds.http.Upload
 
 /** チャンネルで必要な権限。Read は閲覧（公開チャンネルは誰でも）、Post は投稿（メンバー・アーカイブ済みは不可）、Manage は管理。 */
 enum Need {

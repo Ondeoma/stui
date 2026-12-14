@@ -10,13 +10,11 @@ import io.circe.parser.parse
 import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.client.Client
-import org.http4s.headers.`Content-Type`
-import sbirds.auth.Crypto
+import sbirds.links.Webhook
 import stui.core.*
 import stui.db.*
 import stui.shared.*
 
-import java.nio.charset.StandardCharsets
 import java.util.UUID
 import scala.concurrent.duration.*
 
@@ -115,57 +113,40 @@ final class WebhookService(hooks: HookStore,
    */
   def publicHost(url: String): IO[Boolean] = sbirds.net.NetGuard.isAllowed(url, cfg.webhookPolicy)
 
-  def send(d: DeliveryRow): IO[(OutboxResult, Option[Int])] =
-    publicHost(d.url).flatMap {
-      // 署名の鍵を開けない（APP_SECRET を変えた・前の値を APP_SECRET_PREVIOUS に入れていない）なら送らない
-      case _ if d.secret.isEmpty =>
-        IO.pure((OutboxResult.Skip("署名の鍵を開けませんでした（署名の鍵を作り直してください）"), None))
-      case false => IO.pure((OutboxResult.Skip("送信先が内部のネットワークのため送りませんでした"), None))
-      case true => sbirds.observe.Telemetry.span("webhook.deliver", "webhook.event" -> d.event)(deliver(d))
-    }.flatTap {
-      (r, _) =>
-        val result = r match {
-          case OutboxResult.Sent => "sent"
-          case _: OutboxResult.Retry => "retry"
-          case _ => "skip"
-        }
-        sbirds.observe.Metrics.count("stui.webhook.deliveries", "result" -> result)
+  /** 送る中身。本文は payload.noSpaces そのもので、署名もこの本文で計算する（sbirds.links.Webhook）。 */
+  def outgoing(d: DeliveryRow): Webhook.Send = Webhook.Send(d.url, d.event, d.id.toString, d.payload.noSpaces, d.secret)
+
+  /** 結果の文言（中身・内部の様子がわかる文言は記録しない）。 */
+  private val wording = Webhook.Wording(
+    rejected = _ => "送信先が内部のネットワークのため送りませんでした",
+    gone = "HTTP 410",
+    failed = {
+      case _: java.util.concurrent.TimeoutException => "時間切れ"
+      case _ => "接続できませんでした"
     }
+  )
 
   /**
-   * 送る要求。本文は payload.noSpaces そのもので、署名もこの本文で計算する。
-   * CirceEntityCodec を import しているので、文字のエンコーダーを明示しないと本文が JSON の文字列（"{\"event\":...}"）になる。
+   * 送る。宛先は送るたびに cfg.webhookPolicy で確かめる（http は確かめた IP にそのままつなぐので、確かめた後に名前の向き先が変わっても内部へ送らない）。
+   * 応答に text があれば返信する。
    */
-  def request(d: DeliveryRow): Request[IO] = {
-    val body = d.payload.noSpaces
-    val sig = "sha256=" + Crypto.hmacHex(d.secret, body.getBytes(StandardCharsets.UTF_8))
-    Request[IO](Method.POST, Uri.unsafeFromString(d.url))
-      .withEntity(body)(using EntityEncoder.stringEncoder)
-      .withContentType(`Content-Type`(MediaType.application.json))
-      .putHeaders(
-        "X-Stui-Event" -> d.event,
-        "X-Stui-Delivery" -> d.id.toString,
-        "X-Stui-Signature" -> sig,
-        "User-Agent" -> "stui-webhook"
-      )
-  }
-
-  private def deliver(d: DeliveryRow): IO[(OutboxResult, Option[Int])] = {
-    val req = request(d)
-    http.run(req).use(r =>
-      r.body.take(65536).through(fs2.text.utf8.decode).compile.string.map(r.status.code -> _)
-    ).timeout(15.seconds).attempt.flatMap {
-      case Right((c, text)) if c >= 200 && c < 300 => reply(d, text).as((OutboxResult.Sent, Some(c)))
-      case Right((c, _)) if c == 410 => IO.pure((OutboxResult.Skip(s"HTTP $c"), Some(c)))
-      case Right((c, _)) => IO.pure((OutboxResult.Retry(s"HTTP $c"), Some(c)))
-      // 中身（内部の様子がわかる文言）は記録しない
-      case Left(_: java.util.concurrent.TimeoutException) => IO.pure((OutboxResult.Retry("時間切れ"), None))
-      // 確かめた後に名前の向き先が変わったとき（http は確かめた IP にそのままつなぐ）
-      case Left(_: sbirds.net.NetGuard.Rejected) =>
-        IO.pure((OutboxResult.Skip("送信先が内部のネットワークのため送りませんでした"), None))
-      case Left(_) => IO.pure((OutboxResult.Retry("接続できませんでした"), None))
-    }
-  }
+  def send(d: DeliveryRow): IO[(OutboxResult, Option[Int])] =
+    // 署名の鍵を開けない（APP_SECRET を変えた・前の値を APP_SECRET_PREVIOUS に入れていない）なら送らない
+    if d.secret.isEmpty then IO.pure((OutboxResult.Skip("署名の鍵を開けませんでした（署名の鍵を作り直してください）"), None))
+    else
+      sbirds.observe.Telemetry.span("webhook.deliver", "webhook.event" -> d.event)(
+        Webhook.postReading(http, cfg.webhookPolicy, "Stui", outgoing(d), wording = wording).flatMap { r =>
+          (if r.result == OutboxResult.Sent then reply(d, r.body) else IO.unit).as((r.result, r.status))
+        }
+      ).flatTap {
+        (r, _) =>
+          val result = r match {
+            case OutboxResult.Sent => "sent"
+            case _: OutboxResult.Retry => "retry"
+            case _ => "skip"
+          }
+          sbirds.observe.Metrics.count("stui.webhook.deliveries", "result" -> result)
+      }
 
   def loop: IO[Nothing] =
     Periodic.run(10.seconds, 5.seconds, ErrorCode.WebhookWorkerFailed)(hooks.processDeliveries(50)(send))

@@ -5,8 +5,7 @@ import io.circe.Json
 import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
-import org.http4s.headers.{`Content-Disposition`, `Content-Type`}
-import org.typelevel.ci.CIString
+import org.http4s.headers.`Content-Type`
 import stui.core.*
 import stui.db.*
 import stui.shared.*
@@ -307,10 +306,7 @@ final class MessageRoutes(messages: MessageStore,
                     else MediaType.application.`octet-stream`
                     val hs = List[Header.ToRaw](
                       `Content-Type`(mt),
-                      `Content-Disposition`(
-                        if inline then "inline" else "attachment",
-                        Map(CIString("filename*") -> a.fileName)
-                      ),
+                      "Content-Disposition" -> sbirds.http.HttpParts.contentDisposition(a.fileName, inline),
                       "X-Content-Type-Options" -> "nosniff",
                       "Cache-Control" -> "private, max-age=3600"
                     ) ++

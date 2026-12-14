@@ -325,11 +325,6 @@ final class MattermostImporter(src: MattermostSource,
       val in = Files.newInputStream(f)
       val h = try in.readNBytes(12)
       finally in.close()
-      def starts(bs: Int*) = h.length >= bs.size && bs.indices.forall(i => (h(i) & 0xff) == bs(i))
-      if starts(0x89, 0x50, 0x4e, 0x47) then Some("image/png")
-      else if starts(0xff, 0xd8, 0xff) then Some("image/jpeg")
-      else if starts(0x47, 0x49, 0x46) then Some("image/gif")
-      else if h.length >= 12 && new String(h.slice(8, 12), "ASCII") == "WEBP" then Some("image/webp")
-      else None
+      sbirds.shared.ImageType.detect(h)
     }
 }

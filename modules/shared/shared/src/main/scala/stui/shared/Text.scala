@@ -38,26 +38,5 @@ object FileIcons {
     }
 }
 
-/** HTML のエスケープ. */
-object Html {
-
-  def escape(s: String): String = {
-    val b = new StringBuilder(s.length + 16)
-    s.foreach {
-      case '<' => b.append("&lt;")
-      case '>' => b.append("&gt;")
-      case '&' => b.append("&amp;")
-      case '"' => b.append("&quot;")
-      case '\'' => b.append("&#39;")
-      case c => b.append(c)
-    }
-    b.toString
-  }
-
-  /** HTML のタグを除いた文字（一覧の短い表示用）. */
-  def text(html: String): String = unescape(html.replaceAll("<[^>]*>", " ").replaceAll("\\s+", " ").trim)
-
-  def unescape(s: String): String =
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
-
-}
+/** HTML のエスケープ・タグを除いた文字（sbirds-lib）. */
+export sbirds.shared.Html
