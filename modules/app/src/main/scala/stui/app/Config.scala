@@ -86,6 +86,16 @@ object Config {
           oauthClients = clients,
           rateLimit = rate,
           ice = ice,
+          // 利用者・トークンごとの上限（Limits の説明を参照. 0 なら制限しない）
+          limits = {
+            val d = Limits()
+            Limits(
+              int("RATE_LIMIT_HOOK").getOrElse(d.hookPerMinute),
+              int("RATE_LIMIT_USER_SEARCH").getOrElse(d.userSearchPerMinute),
+              int("MAX_PENDING_FILES").getOrElse(d.pendingFiles),
+              int("MAX_PENDING_MB").fold(d.pendingBytes)(_.toLong * 1024 * 1024)
+            )
+          },
           // SKIWI_URL・SKIWI_CLIENT_ID・SKIWI_CLIENT_SECRET（SKAWAU_*・SKEA_*・SKAKA_* も同じ。*_INTERNAL_URL はサーバーから呼ぶ URL）
           linkServices = stui.api.LinkServiceRoutes.providers.flatMap { p =>
             val e = p.toUpperCase

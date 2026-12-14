@@ -77,17 +77,22 @@ object Main extends IOApp.Simple {
         blobs <- blobStore(cfg)
         sess = new SessionAuth(users, cfg.api)
         access = new ChannelAccess(channels, messages)
-        pushStore = new sbirds.push.PushStore(xa)
+        pushStore = new sbirds.push.PushStore(xa, Some(box))
         push <- Resource.eval(sbirds.push.PushService.create(pushStore, http, cfg.api.publicUrl, "stui"))
         workHours = new WorkHoursStore(xa)
         notifier = new NotifyService(activity, cfg.api, cfg.mailDelaySeconds, Some(push), Some(workHours))
         chat = new ChatService(channels, messages, users, access, notifier, hooks, activity, cfg.api)
         webhooks = new WebhookService(hooks, users, channels, chat, hookHttp, cfg.api)
         voice = new VoiceService(voiceStore, channels, chat, access, cfg.api.ice)
+        _ <- Resource.eval(cfg.api.ice.warning.traverse_(w => sbirds.observe.Log.println(s"[stui] WARNING: $w")))
         sched = new ScheduleService(schedule, messages, channels, users, chat, notifier, sess)
         mailer = cfg.smtp.map(new SmtpMailer(_))
         feed <- Resource.eval(EventFeed(messages, activity))
         cache <- Resource.eval(LinkServiceRoutes.newCache)
+        // 画面の index.html に直接書いたスクリプト（テーマの読み込み）を CSP の script-src で許すハッシュ
+        scriptHashes <- Resource.eval(
+          cfg.staticDir.traverse(Spa.indexHtml(_).attempt).map(_.flatMap(_.toOption).fold(Nil)(Spa.inlineScriptHashes))
+        )
         directory = new IdpDirectory(http, cfg.oidc)
         // IdP（sruru）で使えなくなった人を止める（知らせの受け口と、取りこぼしの保険の 1 日 1 回の照らし合わせ. OIDC のときだけ）
         idpEvents = new IdpUserEvents(users)
@@ -112,7 +117,7 @@ object Main extends IOApp.Simple {
           Health.routes(Database.isPrimary(xa), s"ok ${cfg.nodeId}", errorDetail = true) <+>
             UserEventRoutes.optional(oidc, idpEvents) <+>
             new AuthRoutes(oidc, users, channels, activity, sess, access, cfg.api).routes <+>
-            new UserRoutes(users, activity, blobs, directory, sess, access).routes <+>
+            new UserRoutes(users, activity, blobs, directory, sess, access, cfg.api).routes <+>
             new EmojiRoutes(emojis, blobs, sess, access).routes <+>
             new AdminRoutes(users, channels, activity, sess, access).routes <+>
             new WorkHoursRoutes(workHours, sess, access).routes <+>
@@ -151,7 +156,10 @@ object Main extends IOApp.Simple {
           app <+> Spa.routes(d, Spa.startsWith("api", "auth", "hooks", "mcp", "oauth"), appNames = sess.appNames)
         )
         httpApp <- HttpTelemetry(
-          Errors.handle(Guards(RateLimit(all, cfg.api.rateLimit), cfg.api).orNotFound, ErrorCode.Unexpected),
+          Errors.handle(
+            Guards(RateLimit(all, cfg.api.rateLimit, cfg.api.limits.hookPerMinute), cfg.api, scriptHashes).orNotFound,
+            ErrorCode.Unexpected
+          ),
           List("/api", "/auth", "/mcp", "/oauth", "/hooks")
         )
         _ <- EmberServerBuilder.default[IO]

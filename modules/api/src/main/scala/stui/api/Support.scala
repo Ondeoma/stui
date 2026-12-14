@@ -24,7 +24,8 @@ final case class ApiConfig(adminGroups: Set[String],
                            oauthClients: List[OAuthClient] = Nil,
                            linkServices: List[LinkService] = Nil,
                            rateLimit: sbirds.http.RateLimitConfig = sbirds.http.RateLimitConfig(),
-                           ice: sbirds.http.IceConfig = sbirds.http.IceConfig()) {
+                           ice: sbirds.http.IceConfig = sbirds.http.IceConfig(),
+                           limits: Limits = Limits()) {
   def service(provider: String): Option[LinkService] = linkServices.find(_.provider == provider)
 
   /**
@@ -36,6 +37,20 @@ final case class ApiConfig(adminGroups: Set[String],
     else if devLogin then sbirds.net.NetGuard.Policy.allowAll
     else sbirds.net.NetGuard.Policy(sbirds.net.NetGuard.Allow.Private)
 }
+
+/**
+ * 利用者・トークンごとの上限（回数は 1 分あたり. 0 なら制限しない）.
+ *  - hookPerMinute: 受信の Webhook（POST /hooks/{token}）の、トークンごとの回数（RATE_LIMIT_HOOK. 既定 60）.
+ *  - userSearchPerMinute: ユーザーの検索（GET /api/users?q=. IdP の名簿の検索と先行登録を起こす）の、ログインした人ごとの回数
+ *    （RATE_LIMIT_USER_SEARCH. 既定 60. 画面は入力のたびに検索するので、例の 30 より緩くしている）.
+ *  - pendingFiles・pendingBytes: 投稿していない添付の、利用者ごとの数と合計の大きさ（MAX_PENDING_FILES・MAX_PENDING_MB.
+ *    既定 50 件・1GB）. 投稿しなかった分は 1 日で消える.
+ * 回数は各ノードのメモリで数える（RATE_LIMIT_NODES で 1 台あたりの上限を割る）.
+ */
+final case class Limits(hookPerMinute: Int = 60,
+                        userSearchPerMinute: Int = 60,
+                        pendingFiles: Int = 50,
+                        pendingBytes: Long = 1024L * 1024 * 1024)
 
 /**
  * 連携する兄弟のサービス（skiwi・skawau・skea・skorimako はリンクの名前、skaka は会議室の作成）。相手に stui をクライアントとして登録しておく。

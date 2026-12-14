@@ -44,6 +44,16 @@ final case class NewMessage(channelId: UUID,
                             props: Json,
                             attachmentIds: List[UUID] = Nil)
 
+/** 投稿していない添付の、数と合計の大きさ（バイト）。 */
+final case class PendingUsage(files: Int, bytes: Long)
+
+object PendingUsage {
+
+  /** size のファイルを足しても上限（0 以下は制限しない）に収まるか。 */
+  def fits(used: PendingUsage, size: Long, maxFiles: Int, maxBytes: Long): Boolean =
+    (maxFiles <= 0 || used.files + 1 <= maxFiles) && (maxBytes <= 0 || used.bytes + size <= maxBytes)
+}
+
 final case class AttachmentRow(id: UUID,
                                channelId: UUID,
                                messageId: Option[UUID],
@@ -398,20 +408,42 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
 
   // ---------------------------------------------------------------- 添付ファイル
 
+  /**
+   * 添付を足す。本人の投稿していない添付（message_id が null）が、足した後に maxFiles 件・maxBytes を超えるなら足さずに None
+   * （0 以下は制限しない）。同じ人の同時の追加は、利用者ごとの勧告ロックで順に確かめる（すり抜けて上限を超えない）。
+   */
   def addAttachment(channelId: UUID,
                     key: String,
                     name: String,
                     size: Long,
                     contentType: String,
                     sha: String,
-                    by: UUID): IO[AttachmentRow] = tx {
+                    by: UUID,
+                    maxFiles: Int = 0,
+                    maxBytes: Long = 0): IO[Option[AttachmentRow]] = tx {
     val id = UUID.randomUUID()
-    sql"""insert into attachment (id, channel_id, s3_key, file_name, size, content_type, sha256, created_by)
-          values ($id, $channelId, $key, $name, $size, $contentType, $sha, $by)
-          returning id, channel_id, message_id, s3_key, file_name, size, content_type, created_by""".query[
-      AttachmentRow
-    ].unique
+    val insert =
+      sql"""insert into attachment (id, channel_id, s3_key, file_name, size, content_type, sha256, created_by)
+            values ($id, $channelId, $key, $name, $size, $contentType, $sha, $by)
+            returning id, channel_id, message_id, s3_key, file_name, size, content_type, created_by""".query[
+        AttachmentRow
+      ].unique
+    if maxFiles <= 0 && maxBytes <= 0 then insert.map(Some(_))
+    else
+      for {
+        _ <- sql"select 1 from pg_advisory_xact_lock(hashtextextended(${"stui.attachment:" + by}, 0))".query[Int].unique
+        used <- pendingQ(by)
+        row <- if PendingUsage.fits(used, size, maxFiles, maxBytes) then insert.map(Some(_))
+        else Option.empty[AttachmentRow].pure[ConnectionIO]
+      } yield row
   }
+
+  /** 本人の投稿していない添付の、数と合計の大きさ。 */
+  def pendingAttachments(by: UUID): IO[PendingUsage] = tx(pendingQ(by))
+
+  private def pendingQ(by: UUID): ConnectionIO[PendingUsage] =
+    sql"""select count(*)::int, coalesce(sum(size), 0)::bigint from attachment where created_by = $by and message_id is null"""
+      .query[PendingUsage].unique
 
   def attachment(id: UUID): IO[Option[AttachmentRow]] = tx(
     sql"""select a.id, a.channel_id, a.message_id, a.s3_key, a.file_name, a.size, a.content_type, a.created_by from attachment a
@@ -480,9 +512,10 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
    * id より後の変更と、番号が gaps のもの（読み位置 GapCursor のすき間. 後からコミットされた行）（ノードの配信用。
    * チャンネルと、メンバーの変更の対象）。
    */
-  def eventsAfter(id: Long, gaps: List[Long] = Nil): IO[List[(Long, UUID, Option[UUID])]] =
-    tx(sql"""select id, channel_id, user_id from chat_event where id > $id or id = any(${gaps.toArray})
-             order by id limit 1000""".query[(Long, UUID, Option[UUID])].to[List])
+  /** 配信（EventFeed）が読む変更（番号・チャンネル・メンバーの変更なら対象の人・種類）。 */
+  def eventsAfter(id: Long, gaps: List[Long] = Nil): IO[List[(Long, UUID, Option[UUID], String)]] =
+    tx(sql"""select id, channel_id, user_id, kind from chat_event where id > $id or id = any(${gaps.toArray})
+             order by id limit 1000""".query[(Long, UUID, Option[UUID], String)].to[List])
 
   /**
    * 自分に関係のある変更（参加しているチャンネル・見ている公開チャンネル・自分のメンバーの変更）。

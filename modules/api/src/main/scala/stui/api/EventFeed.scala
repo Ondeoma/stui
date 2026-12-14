@@ -47,7 +47,7 @@ final class EventFeed private (messages: MessageStore,
           evs <- messages.eventsAfter(cursor.last, cursor.pending)
           now <- IO.realTime.map(_.toMillis)
           (nextCursor, fresh) = cursor.advance(evs.map(_._1), now)
-          _ <- evs.filter(e => fresh.contains(e._1)).traverse_((id, c, u) => publish(FeedItem.Changed(c, id, u)))
+          _ <- evs.filter(e => fresh.contains(e._1)).traverse_((id, c, u, k) => publish(FeedItem.Changed(c, id, u, k)))
           ns <- activity.notifiedWithin(NotifyWindow)
           (nextNotified, freshNs) = notified.advance(ns.map(_._1), now)
           _ <- ns.filter(n => freshNs.contains(n._1)).map(_._2).distinct.traverse_(u => publish(FeedItem.Notified(u)))

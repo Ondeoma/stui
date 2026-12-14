@@ -23,7 +23,11 @@ final class UserRoutes(users: UserStore,
                        blobs: Option[BlobStore],
                        idp: IdpDirectory,
                        val sessions: SessionAuth,
-                       val access: ChannelAccess) extends RouteSupport {
+                       val access: ChannelAccess,
+                       cfg: ApiConfig) extends RouteSupport {
+
+  // ユーザーの検索（q あり）の回数. IdP の名簿の検索と app_user への先行登録を起こすので、ログインした人ごとに数える
+  private val searches = sbirds.http.RateLimit.counter(cfg.rateLimit.perNode(cfg.limits.userSearchPerMinute))
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
     case req @ GET -> Root / "api" / "me" => getMe(req)
@@ -130,13 +134,18 @@ final class UserRoutes(users: UserStore,
     )
 
   private def getUsers(req: Request[IO]): IO[Response[IO]] =
-    authed(req) { _ =>
+    authed(req) { s =>
       val q = param(req, "q")
-      // IdP にいて、まだ stui にログインしたことのない人も候補に出す（先に登録して、ほかのユーザーと同じに扱う）
-      q.traverse_(idp.preload(_)(u => users.preRegister(u.sub, u.name, u.email))) *>
-        users.list(q, includeDisabled = false, intParam(req, "limit", 50, 500)).flatMap(us =>
-          Ok(us.map(u => UserBrief(u.id, u.name, u.avatarUrl, u.bot)))
-        )
+      val counted = q.filter(_.trim.nonEmpty).flatMap(_ => searches)
+      counted.traverse(_.hit(s.user.id.toString)).map(_.flatten).flatMap {
+        case Some(wait) => err(ErrorCode.UserSearchTooManyRequests).map(_.putHeaders("Retry-After" -> wait.toString))
+        case None =>
+          // IdP にいて、まだ stui にログインしたことのない人も候補に出す（先に登録して、ほかのユーザーと同じに扱う）
+          q.traverse_(idp.preload(_)(u => users.preRegister(u.sub, u.name, u.email))) *>
+            users.list(q, includeDisabled = false, intParam(req, "limit", 50, 500)).flatMap(us =>
+              Ok(us.map(u => UserBrief(u.id, u.name, u.avatarUrl, u.bot)))
+            )
+      }
     }
 
   private def getUser(req: Request[IO], id: UUID): IO[Response[IO]] =

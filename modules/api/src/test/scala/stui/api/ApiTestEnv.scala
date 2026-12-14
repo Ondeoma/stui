@@ -37,9 +37,20 @@ trait ApiDbSuite extends CatsEffectSuite {
 /**
  * 本番と同じ組み立て（Main.scala）のうち、API のテストで使うルート。
  * webhookAllowPrivate は送信の Webhook の宛先をどこでも許す（開発用のログインと合わせて. 手元の URL で作るテスト用）。
+ * limits は利用者ごとの上限、blobs は添付の保存先（None なら添付は上げられない）。
  */
-final class ApiTestEnv(xa: doobie.Transactor[IO], webhookAllowPrivate: Boolean = false) {
-  val api = ApiConfig(Set.empty, false, "http://localhost", devLogin = true, webhookAllowPrivate = webhookAllowPrivate)
+final class ApiTestEnv(xa: doobie.Transactor[IO],
+                       webhookAllowPrivate: Boolean = false,
+                       limits: Limits = Limits(),
+                       blobs: Option[sbirds.storage.BlobStore] = None) {
+  val api = ApiConfig(
+    Set.empty,
+    false,
+    "http://localhost",
+    devLogin = true,
+    webhookAllowPrivate = webhookAllowPrivate,
+    limits = limits
+  )
   val users = new UserStore(xa)
   val channels = new ChannelStore(xa)
   val messages = new MessageStore(xa)
@@ -58,7 +69,7 @@ final class ApiTestEnv(xa: doobie.Transactor[IO], webhookAllowPrivate: Boolean =
   )
   val rest: HttpRoutes[IO] =
     new AuthRoutes(None, users, channels, activity, sess, access, api).routes <+>
-      new UserRoutes(users, activity, None, sbirds.auth.IdpDirectory.none, sess, access).routes <+>
+      new UserRoutes(users, activity, None, sbirds.auth.IdpDirectory.none, sess, access, api).routes <+>
       new EmojiRoutes(new EmojiStore(xa), None, sess, access).routes <+>
       new AdminRoutes(users, channels, activity, sess, access).routes <+>
       new HookRoutes(
@@ -82,7 +93,7 @@ final class ApiTestEnv(xa: doobie.Transactor[IO], webhookAllowPrivate: Boolean =
         sess,
         access
       ).routes <+>
-      new MessageRoutes(messages, channels, activity, chat, None, sess, access, api).routes <+>
+      new MessageRoutes(messages, channels, activity, chat, blobs, sess, access, api).routes <+>
       new NotificationRoutes(activity, sess, access).routes
   val app: HttpApp[IO] = (rest <+> new McpRoutes(rest, sess, api.publicUrl).routes).orNotFound
 

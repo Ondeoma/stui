@@ -107,10 +107,13 @@ java -cp 'dist/lib/*' stui.app.Main
 | `TIMEZONE` | 新しいユーザーの既定のタイムゾーン（既定 `Asia/Tokyo`。各ユーザーは個人設定で変えられる。検索の日付・定期メッセージの時刻に使う） |
 | `MAIL_DELAY_MINUTES` | 通知からメールを送るまでの分（既定 10。その間に画面で読まれたら送らない） |
 | `MAX_UPLOAD_MB` | 添付の上限（既定 100） |
+| `MAX_PENDING_FILES` / `MAX_PENDING_MB` | 投稿していない添付の、利用者ごとの数と合計（既定 50 件・1024MB。超えたら 413 `STUI-3103`。0 で制限しない。投稿しなかった分は 1 日で消える） |
 | `WEBHOOK_ALLOW_HTTP` | 送信の Webhook の送信先に http:// を許す（開発用） |
 | `WEBHOOK_ALLOW_PRIVATE` | 送信の Webhook の送信先に社内のネットワーク（プライベートな IP）を許す（既定では SSRF を防ぐため断る）。ループバック・リンクローカル（クラウドのメタデータ）は常に断る（`DEV_LOGIN` の手元の開発のときだけ localhost も許す） |
-| `RATE_LIMIT_AUTH` / `RATE_LIMIT_PUBLIC` | IP ごとの1分あたりの回数の上限。ログインと OAuth の認可の画面（`/auth/…`・`/oauth/authorize`、既定 20）と、OAuth のトークンの発行・失効（`/oauth/token`・`/oauth/revoke`、既定 120）。0 で制限しない。ノードごとに数える。受信の Webhook（`/hooks/…`）と、ログインした人・APIキー（Bot を含む）の API は数えない |
-| `ICE_SERVERS` | ボイスチャンネルの WebRTC の STUN・TURN（JSON。既定 `[{"urls":["stun:stun.l.google.com:19302"]}]`） |
+| `RATE_LIMIT_AUTH` / `RATE_LIMIT_PUBLIC` | IP ごとの1分あたりの回数の上限。ログインと OAuth の認可の画面（`/auth/…`・`/oauth/authorize`、既定 20）と、OAuth のトークンの発行・失効（`/oauth/token`・`/oauth/revoke`、既定 120）。0 で制限しない。ノードごとに数える。受信の Webhook（`/hooks/…`）と、ログインした人・APIキー（Bot を含む）の API は IP では数えない |
+| `RATE_LIMIT_HOOK` | 受信の Webhook（`POST /hooks/{トークン}`）の、トークンごとの1分あたりの回数（既定 60。超えたら 429 `STUI-5009`。0 で制限しない） |
+| `RATE_LIMIT_USER_SEARCH` | ユーザーの検索（`GET /api/users?q=`。IdP の名簿の検索と先行登録を起こす）の、ログインした人ごとの1分あたりの回数（既定 60。超えたら 429 `STUI-6004`。0 で制限しない） |
+| `ICE_SERVERS` | ボイスチャンネルの WebRTC の STUN・TURN（JSON。既定は空で、外部の公開 STUN は使わない。本番では自前の STUN か TURN（`TURN_URLS`・`TURN_SECRET`）が無いと NAT の向こうの人とつながらない。どちらも無いと起動のときに警告を出す） |
 | `TURN_URLS` / `TURN_SECRET` / `TURN_TTL_HOURS` | TURN サーバー（coturn の `use-auth-secret`）。参加者ごとに一時的な認証情報を作る（既定 12 時間有効）。社外・モバイル回線・厳しいファイアウォールの中からも話せるようにするときに設定する（skaka と同じ TURN サーバーを使える） |
 | `TRUSTED_PROXIES` | リバースプロキシの IP か CIDR（カンマ区切り）。そこから来た要求だけ `X-Forwarded-For` から利用者の IP を読む。リバースプロキシの後ろに置くときは必ず設定する（未設定だと全員がプロキシの IP として数えられ、上限にすぐ達する） |
 | `OAUTH_CLIENTS` | stui を使う兄弟のサービス。`[{"id":"skea","secret":"…（16文字以上）","redirectUri":"https://…/callback","name":"skea","scopes":["read","write"]}]`。`scopes` に `chat` を書いたクライアント（skakapo などの AI エージェント）だけが、DM・非公開チャンネルの本文や MCP まで使える（docs/integrations.md） |

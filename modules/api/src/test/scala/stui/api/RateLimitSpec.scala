@@ -31,8 +31,8 @@ class RateLimitSpec extends CatsEffectSuite {
   private def statuses(app: HttpApp[IO], n: Int, req: Request[IO]): IO[List[Status]] =
     List.fill(n)(app.run(req)).sequence.map(_.map(_.status))
 
-  test("ログインと OAuth の入口は IP ごとに数え、受信の Webhook は数えない") {
-    val app = RateLimit(ok, RateLimitConfig(authPerMinute = 2, publicPerMinute = 3), clock).orNotFound
+  test("ログインと OAuth の入口は IP ごとに数え、受信の Webhook は IP では数えない") {
+    val app = RateLimit(ok, RateLimitConfig(authPerMinute = 2, publicPerMinute = 3), clock = clock).orNotFound
     for {
       login <- List.fill(3)(app.run(from("203.0.113.5", Method.GET, uri"/auth/login"))).sequence
       other <- app.run(from("203.0.113.6", Method.GET, uri"/auth/login"))
@@ -54,8 +54,36 @@ class RateLimitSpec extends CatsEffectSuite {
     }
   }
 
+  test("受信の Webhook はトークンごとに数え、IP は問わない") {
+    val app = RateLimit(ok, RateLimitConfig(), hookPerMinute = 3, clock = clock).orNotFound
+    for {
+      // 別々の IP から同じトークンへ
+      same <- List("203.0.113.5", "203.0.113.6", "198.51.100.1", "198.51.100.2").traverse(ip =>
+        app.run(from(ip, Method.POST, uri"/hooks/token-a"))
+      )
+      other <- statuses(app, 3, from("203.0.113.5", Method.POST, uri"/hooks/token-b"))
+      // 受信の口でない要求（GET）は数えない
+      get <- statuses(app, 5, from("203.0.113.5", Method.GET, uri"/hooks/token-c"))
+      body <- same.last.bodyText.compile.string
+    } yield {
+      assertEquals(same.map(_.status), List(Status.Ok, Status.Ok, Status.Ok, Status.TooManyRequests))
+      assert(same.last.headers.get(CIString("Retry-After")).isDefined)
+      assert(body.contains("STUI-5009"), body)
+      assert(other.forall(_ == Status.Ok)) // 別のトークンは別に数える
+      assert(get.forall(_ == Status.Ok))
+    }
+  }
+
   test("0 なら制限しない") {
-    val app = RateLimit(ok, RateLimitConfig(authPerMinute = 0, publicPerMinute = 0), clock).orNotFound
-    statuses(app, 30, from("203.0.113.5", Method.GET, uri"/auth/login")).map(rs => assert(rs.forall(_ == Status.Ok)))
+    val app = RateLimit(
+      ok,
+      RateLimitConfig(authPerMinute = 0, publicPerMinute = 0),
+      hookPerMinute = 0,
+      clock = clock
+    ).orNotFound
+    for {
+      login <- statuses(app, 30, from("203.0.113.5", Method.GET, uri"/auth/login"))
+      hooks <- statuses(app, 100, from("203.0.113.5", Method.POST, uri"/hooks/abc"))
+    } yield assert(login.forall(_ == Status.Ok) && hooks.forall(_ == Status.Ok))
   }
 }

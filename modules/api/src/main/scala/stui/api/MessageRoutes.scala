@@ -97,22 +97,56 @@ final class MessageRoutes(messages: MessageStore,
   private def getDrafts(req: Request[IO]): IO[Response[IO]] =
     authed(req)(s => messages.drafts(s.user.id).flatMap(Ok(_)))
 
+  /**
+   * 添付を上げる（投稿の前）。投稿していない添付は、利用者ごとに数 pendingFiles 件・合計 pendingBytes まで
+   * （受け取る前に今の分で、受け取った後に大きさを足して確かめる。超えたら AttachmentPendingLimit）。投稿しなかった分は 1 日で消える。
+   */
   private def postChannelFiles(req: Request[IO], id: UUID): IO[Response[IO]] =
     withChannel(req, id, Need.Post)((s, _) =>
       blobs match {
         case None => err(ErrorCode.StorageNotConfigured)
         case Some(store) =>
-          withUpload(req, cfg.maxUploadBytes) { up =>
-            val key = s"channels/$id/${UUID.randomUUID()}"
-            for {
-              sha <- BlobHash.sha256Hex(up.path)
-              _ <- store.put(key, up.path, up.contentType)
-              a <- messages.addAttachment(id, key, up.name, up.size, up.contentType, sha, s.user.id)
-              r <- Created(AttachmentDto(a.id, a.fileName, a.size, a.contentType, Files.url(a.id, a.fileName)))
-            } yield r
+          val lim = cfg.limits
+          def tooMany = err(ErrorCode.AttachmentPendingLimit, pendingLimitText)
+          messages.pendingAttachments(s.user.id).flatMap { used =>
+            if !PendingUsage.fits(used, 0, lim.pendingFiles, lim.pendingBytes) then tooMany
+            else
+              withUpload(req, cfg.maxUploadBytes) { up =>
+                if !PendingUsage.fits(used, up.size, lim.pendingFiles, lim.pendingBytes) then tooMany
+                else {
+                  val key = s"channels/$id/${UUID.randomUUID()}"
+                  for {
+                    sha <- BlobHash.sha256Hex(up.path)
+                    _ <- store.put(key, up.path, up.contentType)
+                    // 同じ人の同時のアップロードで上限を超えたら、置いた中身を消して断る
+                    added <- messages.addAttachment(
+                      id,
+                      key,
+                      up.name,
+                      up.size,
+                      up.contentType,
+                      sha,
+                      s.user.id,
+                      lim.pendingFiles,
+                      lim.pendingBytes
+                    )
+                    r <- added match {
+                      case None => store.delete(key).attempt *> tooMany
+                      case Some(a) =>
+                        Created(AttachmentDto(a.id, a.fileName, a.size, a.contentType, Files.url(a.id, a.fileName)))
+                    }
+                  } yield r
+                }
+              }
           }
       }
     )
+
+  private def pendingLimitText: String = {
+    val mb = cfg.limits.pendingBytes / 1024 / 1024
+    val size = if mb >= 1024 && mb % 1024 == 0 then s"${mb / 1024}GB" else s"${math.max(1, mb)}MB"
+    s"投稿していない添付は ${cfg.limits.pendingFiles} 件・合計 $size までです。投稿するか、投稿しなかった分が消える（1 日）まで待ってください"
+  }
 
   private def getMessage(req: Request[IO], id: UUID): IO[Response[IO]] =
     withMessage(req, id, Need.Read)((s, _, _) => messages.view(id, s.user.id).flatMap(v => Ok(v.get)))

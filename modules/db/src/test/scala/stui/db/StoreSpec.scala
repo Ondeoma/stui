@@ -318,8 +318,8 @@ class StoreSpec extends CatsEffectSuite {
     for {
       a <- user(st, "画像 の人")
       c <- st.channels.create(uniq("画像"), ChannelKind.Public, "", "", a.id, Nil).map(_.toOption.get)
-      img <- st.messages.addAttachment(c.id, "k1", "図.png", 10, "image/png", "x", a.id)
-      file <- st.messages.addAttachment(c.id, "k2", "資料.pdf", 10, "application/pdf", "y", a.id)
+      img <- st.messages.addAttachment(c.id, "k1", "図.png", 10, "image/png", "x", a.id).map(_.get)
+      file <- st.messages.addAttachment(c.id, "k2", "資料.pdf", 10, "application/pdf", "y", a.id).map(_.get)
       doc =
         io.circe.parser.parse(s"""{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"見て"}]},
               {"type":"image","attrs":{"src":"${Files.url(img.id, "図.png")}","alt":"図.png"}}]}""").toOption.get

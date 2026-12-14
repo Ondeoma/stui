@@ -73,7 +73,7 @@ class WorkHoursSpec extends ApiDbSuite {
       val xa = xaFixture()
       val hours = new WorkHoursStore(xa)
       val activity = new ActivityStore(xa)
-      val pushStore = new PushStore(xa)
+      val pushStore = new PushStore(xa, None)
       val user = UUID.randomUUID()
       val endpoint = s"https://fcm.googleapis.com/fcm/send/test-$user"
       val auth = Base64.getUrlEncoder.withoutPadding.encodeToString(Array.fill[Byte](16)(7))
@@ -131,7 +131,7 @@ class WorkHoursSpec extends ApiDbSuite {
       val xa = xaFixture()
       val hours = new WorkHoursStore(xa)
       val activity = new ActivityStore(xa)
-      val pushStore = new PushStore(xa)
+      val pushStore = new PushStore(xa, None)
       val user = UUID.randomUUID()
       val endpoint = s"https://fcm.googleapis.com/fcm/send/test-$user"
       val auth = Base64.getUrlEncoder.withoutPadding.encodeToString(Array.fill[Byte](16)(7))
