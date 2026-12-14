@@ -40,6 +40,48 @@ class SecuritySpec extends ApiDbSuite {
       .flatMap(id => e.users.expireKeyAfterIdle(id, java.time.Instant.now())).as(key)
   }
 
+  test("セッションには ID トークンではなく要る項目だけを持つ・前の版が持った ID トークンでもアプリの一覧が読める") {
+    if cfg.isEmpty then skip
+    else {
+      val e = new ApiTestEnv(xaFixture())
+      val xa = xaFixture()
+      val b64 = (s: String) => java.util.Base64.getUrlEncoder.withoutPadding.encodeToString(s.getBytes("UTF-8"))
+      val payload = Json.obj(
+        "iss" -> "https://idp.example".asJson,
+        "aud" -> "stui".asJson,
+        "sub" -> "u1".asJson,
+        "email" -> "u1@example.com".asJson,
+        "name" -> "項目の人".asJson,
+        "sbirds_apps" -> Json.obj("skuaka" -> "予定".asJson)
+      )
+      val jwt = s"${b64("""{"alg":"RS256"}""")}.${b64(payload.noSpaces)}.sig"
+      val tag = UUID.randomUUID().toString.take(8)
+      for {
+        l <- e.login(s"項目-$tag", admin = false)
+        u <- e.users.find(l._2).map(_.get)
+        claims = sbirds.auth.LoginResult(sbirds.auth.Identity("u1", None, "項目の人", Nil), jwt).sessionClaims
+        ck <- e.sess.issue(u, Some(claims))
+        hash = Crypto.sha256(ck.content)
+        cr = Request[IO](Method.GET, Uri.unsafeFromString("/api/me")).addCookie(e.api.cookieName, ck.content)
+        stored <- sql"select sso_claims from session where token_hash = $hash".query[Option[String]].unique.transact(xa)
+        keys = stored.flatMap(io.circe.parser.parse(_).toOption).flatMap(_.asObject).map(_.keys.toSet)
+        _ = assertEquals(keys, Some(Set("iss", "aud", "sub", "sbirds_apps")))
+        _ = assert(!stored.exists(s => s.contains("email") || s.contains(".sig")), stored)
+        names <- e.sess.appNames(cr)
+        _ = assertEquals(names.get("skuaka"), Some("予定"))
+        _ = assertEquals(names.get("_sso:aud"), Some("stui"))
+        // 前の版のセッション（ID トークンそのもの）でも同じに読める
+        _ <- sql"update session set sso_claims = $jwt where token_hash = $hash".update.run.transact(xa)
+        old <- e.sess.appNames(cr)
+        _ = assertEquals(old, names)
+        // ログアウトでセッションが消える
+        _ <- e.sess.revoke(cr)
+        left <- sql"select count(*) from session where token_hash = $hash".query[Long].unique.transact(xa)
+        _ = assertEquals(left, 0L)
+      } yield ()
+    }
+  }
+
   test("連携のトークンは連携向けの API だけ使える（chat スコープなら本人と同じ範囲）。期限が付く") {
     if cfg.isEmpty then skip
     else {

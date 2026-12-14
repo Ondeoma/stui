@@ -73,24 +73,25 @@ final class AuthRoutes(oidc: Option[OidcClient],
         // ボット・エージェント専用アカウントの sub ではログインさせない
         activity.audit(None, "web", "auth.denied", None, Json.obj("error" -> "reserved sub".asJson)) *>
           err(ErrorCode.LoginAccountDenied)
-      case LoginResult(id, idToken) =>
+      case r @ LoginResult(id, _) =>
         for {
           // メールアドレスでの引き継ぎは、IdP が確かめ済み（email_verified == true）のときだけ
           u <- users.upsert(id.sub, id.name, id.email, id.picture, cfg.timezone, id.emailVerified.contains(true))
           r <- if u.disabled then err(ErrorCode.UserDisabled)
           else
             users.syncGroups(u.id, id.groups) *>
-              AuthRoutes.this.loggedIn(u, "web", Some(idToken)).flatMap(c => AuthRoutes.this.redirect(back, Some(c)))
+              AuthRoutes.this.loggedIn(u, "web", Some(r.sessionClaims)).flatMap(c =>
+                AuthRoutes.this.redirect(back, Some(c))
+              )
         } yield r
     }
   }
 
   private def postAuthLogout(req: Request[IO]): IO[Response[IO]] =
-    sessions.revoke(req).flatMap {
-      (idToken, c) =>
-        OidcLoginFlow.logoutRedirect(oidc, idToken, s"${cfg.publicUrl.stripSuffix("/")}/").flatMap { to =>
-          Ok(Json.obj("redirect" -> to.asJson)).map(_.addCookie(c))
-        }
+    sessions.revoke(req).flatMap { c =>
+      OidcLoginFlow.logoutRedirect(oidc, s"${cfg.publicUrl.stripSuffix("/")}/").flatMap { to =>
+        Ok(Json.obj("redirect" -> to.asJson)).map(_.addCookie(c))
+      }
     }
 
   private def postAuthDevLogin(req: Request[IO]): IO[Response[IO]] =
@@ -131,9 +132,9 @@ final class AuthRoutes(oidc: Option[OidcClient],
     sbirds.shared.SafePath.orElse(s)
 
   /** ログインした: セッションを発行し、初めてなら自動参加のチャンネルに参加させる。 */
-  private def loggedIn(u: User, via: String, idToken: Option[String] = None): IO[ResponseCookie] =
+  private def loggedIn(u: User, via: String, claims: Option[String] = None): IO[ResponseCookie] =
     channels.listForUser(u.id).flatMap(cs => IO.whenA(cs.isEmpty)(channels.joinAutoChannels(u.id).void)) *>
-      sessions.issue(u, idToken).flatTap(_ =>
+      sessions.issue(u, claims).flatTap(_ =>
         activity.audit(Some(u.id), via, "auth.login", None, Json.obj()) *>
           sbirds.observe.Metrics.count("stui.logins", "via" -> via)
       )
