@@ -144,7 +144,7 @@ def channelLabel(props: Props): String = Store.channel(props.channelId).map(c =>
         </span>
         <button class="ghost tb" title="メンション" @click='s.editor.v.foreach(_.insertText("@"))'>＠</button>
         <button v-if="meetings" class="ghost tb" :title='"Web 会議を始める（" + AppNames.nameOf("skaka") + "）"' @click="meeting(s, props)"><span class="ico ico-video"></span></button>
-        <label v-if="isThread(props)" class="also"><input type="checkbox" v-model="s.also"> {{ channelLabel(props) }} にも送信</label>
+        <label v-if="isThread(props)" class="also" :title='channelLabel(props) + " にも送信"'><input type="checkbox" v-model="s.also"><span class="also-t">{{ channelLabel(props) }} にも送信</span></label>
         <span class="grow"></span>
         <span v-if="!isThread(props)" class="hint">{{ hint }}</span>
         <button class="ghost tb" title="送信を予約（定期メッセージ）" @click="openSchedule(s)">⏱</button>
@@ -164,10 +164,14 @@ def channelLabel(props: Props): String = Store.channel(props.channelId).map(c =>
 .chip { display: inline-flex; gap: .3rem; align-items: center; border: 1px solid var(--line); border-radius: 999px; padding: .1rem .55rem; font-size: .82rem;
   background: var(--card); }
 .x { border: none; background: none; padding: 0 .2rem; font-size: .9rem; }
-.bar { display: flex; align-items: center; gap: .15rem; padding: .25rem .4rem; border-top: 1px solid var(--line); }
+/* 狭い欄（スレッド）では折り返す. 「にも送信」は下の段に置き、1 行に入らなければ省略する */
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem; padding: .25rem .4rem; border-top: 1px solid var(--line); }
 .tb { padding: .2rem .45rem; font-size: 1rem; }
 .pick-wrap { position: relative; }
-.also { font-size: .8rem; color: var(--muted); display: inline-flex; gap: .3rem; align-items: center; margin-left: .4rem; }
+.also { font-size: .8rem; color: var(--muted); display: flex; gap: .3rem; align-items: center; margin: .1rem 0 0 .45rem; min-width: 0;
+  order: 1; flex-basis: 100%; }
+.also input { flex: none; }
+.also-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .hint { font-size: .72rem; color: var(--muted); margin-right: .4rem; white-space: nowrap; }
 .aa { font-weight: 700; font-size: .85rem; }
 @media (max-width: 1100px) { .hint { display: none; } }

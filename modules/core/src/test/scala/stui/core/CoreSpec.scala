@@ -187,4 +187,13 @@ class CoreSpec extends munit.FunSuite {
     assert(!img("https://tracker.example/t.png").contains("<img"))
     assert(img("/api/files/1/a.png").contains("""<img src="/api/files/1/a.png""""))
   }
+
+  test("リアクション: 分類にない絵文字も 1 つなら付けられる. 文字を混ぜたもの・2 つ並べたものは断る") {
+    import stui.shared.Reactions
+    val ok =
+      List("🙇", "🙇‍♂️", "👍🏽", "🇯🇵", "1️⃣", "#️⃣", "❤️", "👨‍👩‍👧", "🏳️‍🌈", "🏴󠁧󠁢󠁳󠁣󠁴󠁿", ":custom_1:")
+    ok.foreach(e => assert(Reactions.valid(e), e))
+    val ng = List("", "a", "1", "🙇a", "👍👍", "🇯🇵🇺🇸", "<b>", "🙇 ", "‍🙇", ":a:", "ok")
+    ng.foreach(e => assert(!Reactions.valid(e), e))
+  }
 }
