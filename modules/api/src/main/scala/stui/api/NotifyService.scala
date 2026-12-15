@@ -72,10 +72,20 @@ final class NotifyService(activity: ActivityStore,
       case Some(h) =>
         (h.quietNow(to), h.get(to), IO.realTimeInstant).flatMapN { case (quiet, (w, tz), now) =>
           if (quiet) IO.unit
-          else if (WorkTime.isOpen(w, WorkTime.zone(tz), now)) p.send(to, m)
+          else if (WorkTime.isOpen(w, WorkTime.zone(tz), now)) withBadge(h, to, m).flatMap(p.send(to, _))
           else h.defer(to, Some(nid), m.title, m.body, m.url, m.tag)
         }.handleErrorWith(e => sbirds.observe.Log.report(ErrorCode.NotifyFailed, e.toString, e))
     }
+
+  /**
+   * アプリのアイコンに出す数を添える（本人の数え方の設定で、画面の数と同じにする）. 読めなければ数のない印のまま.
+   * 「ベル＋未読の印」でベルが 0 のときは、チャンネルの未読を数えないので、数のない印にする.
+   */
+  private[api] def withBadge(h: WorkHoursStore, to: UUID, m: sbirds.push.PushMessage): IO[sbirds.push.PushMessage] =
+    (h.uiPrefs(to), activity.unread(to)).mapN { (p, u) =>
+      val n = stui.shared.BadgeMode.count(p.badgeMode, u.unread, u.mentions)
+      m.copy(badge = Option.when(!(n == 0 && p.badgeMode == stui.shared.BadgeMode.BellUnread))(n))
+    }.handleError(_ => m)
 
   /**
    * 営業時間に入った人に、溜めたプッシュ通知を送る（1分ごとに呼ぶ）。画面で既読になった分は送らない。
@@ -89,7 +99,9 @@ final class NotifyService(activity: ActivityStore,
         _ <- users.traverse_(u =>
           h.get(u).flatMap { (w, tz) =>
             IO.whenA(WorkTime.isOpen(w, WorkTime.zone(tz), now))(
-              h.take(u).flatMap(rows => NotifyService.summarize(rows).traverse_(p.send(u, _)))
+              h.take(u).flatMap(rows =>
+                NotifyService.summarize(rows).traverse_(m => withBadge(h, u, m).flatMap(p.send(u, _)))
+              )
             )
           }
         )

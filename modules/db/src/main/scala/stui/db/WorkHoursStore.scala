@@ -90,12 +90,16 @@ final class WorkHoursStore(xa: Transactor[IO]) extends TxStore(xa) {
   // ---------------------------------------------------------------- 画面の個人設定
 
   def uiPrefs(userId: UUID): IO[UiPrefsDto] =
-    tx(sql"select enter_sends from app_user where id = $userId".query[Boolean].option).map(v =>
-      UiPrefsDto(v.getOrElse(true))
+    tx(sql"select enter_sends, badge_mode from app_user where id = $userId".query[(Boolean, String)].option).map(v =>
+      v.fold(UiPrefsDto(true))(UiPrefsDto.apply.tupled)
     )
 
-  def setUiPrefs(userId: UUID, p: UiPrefsDto): IO[Unit] =
-    tx(sql"update app_user set enter_sends = ${p.enterSends} where id = $userId".update.run.void)
+  /** 入れた項目だけ変える（badgeMode は BadgeMode.all のどれか. 呼び出し側で確かめる）. */
+  def setUiPrefs(userId: UUID, p: UiPrefsReq): IO[Unit] =
+    tx(
+      sql"""update app_user set enter_sends = coalesce(${p.enterSends}, enter_sends),
+            badge_mode = coalesce(${p.badgeMode}, badge_mode) where id = $userId""".update.run.void
+    )
 
   /** 画面を見ている（seconds 秒後まで）・見ていない. */
   def setViewing(userId: UUID, viewing: Boolean, seconds: Int): IO[Unit] = tx(

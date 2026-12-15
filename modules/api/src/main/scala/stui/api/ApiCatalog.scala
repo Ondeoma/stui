@@ -12,8 +12,12 @@ object ApiCatalog {
     Endpoint("PUT", "/api/me/work-hours", "営業時間を変える {enabled, days: [{day: 1（月）〜7（日）, start: HH:mm, end: HH:mm}]}"),
     Endpoint("GET", "/api/me/push-prefs", "プッシュ通知の設定 {whileViewing: 画面を見ている間も送るか}"),
     Endpoint("PUT", "/api/me/push-prefs", "プッシュ通知の設定を変える {whileViewing}"),
-    Endpoint("GET", "/api/me/ui-prefs", "画面の個人設定 {enterSends: Enter で送るか（false なら Enter で改行し Ctrl+Enter で送る）}"),
-    Endpoint("PUT", "/api/me/ui-prefs", "画面の個人設定を変える {enterSends}"),
+    Endpoint(
+      "GET",
+      "/api/me/ui-prefs",
+      "画面の個人設定 {enterSends: Enter で送るか（false なら Enter で改行し Ctrl+Enter で送る）, badgeMode: 未読の数え方（bell・bell_unread・mentions・off）}"
+    ),
+    Endpoint("PUT", "/api/me/ui-prefs", "画面の個人設定を変える {enterSends?, badgeMode?}（入れた項目だけ変える）"),
     Endpoint("POST", "/api/me/viewing", "画面を見ているかを知らせる {viewing}（見ている間は30秒ごと）"),
     Endpoint("GET", "/api/users?q=", "ユーザーを探す"),
     Endpoint("GET", "/api/channels", "参加しているチャンネル・DM（未読・メンションの数つき）"),

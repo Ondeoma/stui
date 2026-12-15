@@ -106,11 +106,19 @@ object Store {
       if (c.id == id) c.copy(unread = 0, mentions = 0, lastReadSeq = math.max(c.lastReadSeq, seq)) else c
     )
     updateTitle()
-    dom.window.setTimeout(() => Api.unread().foreach(u => if (u != unread.v) unread := u), 300)
+    dom.window.setTimeout(() => Api.unread().foreach(u => if (u != unread.v) { unread := u; updateTitle() }), 300)
   }
 
   /** 未読の数（ミュートしていないチャンネルのメンション）を、タブの題名・アイコンとアプリのアイコンに出す. */
-  def updateTitle(): Unit = sbirds.web.Badge.set(channels.v.filterNot(_.muted).map(_.mentions).sum)
+  /** タブ・アプリのアイコンの未読の数（個人設定の数え方. 既定はベルと同じ）. ベルの数が変わったときと、チャンネルの一覧が変わったときに呼ぶ. */
+  def updateTitle(): Unit = {
+    val mode = Keys.badgeMode.v
+    val u = unread.v
+    sbirds.web.Badge.set(
+      BadgeMode.count(mode, u.unread, u.mentions),
+      BadgeMode.dot(mode, channels.v.exists(c => !c.muted && c.unread > 0))
+    )
+  }
 
   def reloadMe(): Unit = {
     memberCache = Map.empty
@@ -184,7 +192,7 @@ object Store {
       }
     Api.unread().foreach { u =>
       if (u.unread > unread.v.unread) desktopNotify()
-      if (u != unread.v) unread := u
+      if (u != unread.v) { unread := u; updateTitle() }
     }
   }
 

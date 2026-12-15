@@ -913,7 +913,44 @@ final case class WorkHoursDto(enabled: Boolean, days: List[WorkDayDto]) derives 
 final case class PushPrefsDto(whileViewing: Boolean) derives Encoder.AsObject, Decoder
 
 /** 画面の個人設定（どの端末でも同じ）. enterSends が false なら、入力欄の Enter は改行で、Ctrl（Cmd）+Enter で送る. */
-final case class UiPrefsDto(enterSends: Boolean) derives Encoder.AsObject, Decoder
+final case class UiPrefsDto(enterSends: Boolean, badgeMode: String = BadgeMode.Default) derives Encoder.AsObject,
+    Decoder
+
+/** 画面の個人設定を変える（入れた項目だけ変える）. */
+final case class UiPrefsReq(enterSends: Option[Boolean] = None, badgeMode: Option[String] = None)
+  derives Encoder.AsObject, Decoder
+
+/** タブの題名・タブのアイコン・アプリのアイコンに出す未読の数え方（個人設定）. プッシュ通知で付ける印も同じ数え方にする. */
+object BadgeMode {
+  val Bell = "bell"
+  val BellUnread = "bell_unread"
+  val Mentions = "mentions"
+  val Off = "off"
+  val Default: String = Bell
+  val all: List[String] = List(Bell, BellUnread, Mentions, Off)
+  def label(m: String): String = m match {
+    case Bell => "ベルと同じ"
+    case BellUnread => "ベル＋未読の印"
+    case Mentions => "メンションと DM だけ"
+    case _ => "出さない"
+  }
+  def describe(m: String): String = m match {
+    case Bell => "ベル（アクティビティ）の未読の数を出します"
+    case BellUnread => "ベルの未読の数を出し、ベルが 0 でもミュートしていないチャンネルに未読があれば赤い丸を出します"
+    case Mentions => "自分へのメンションと DM の未読の数だけを出します"
+    case _ => "タブとアプリのアイコンに未読の数を出しません"
+  }
+
+  /** 数（bell はベルの未読の数、mentions はそのうちメンションと DM）. */
+  def count(m: String, bell: Int, mentions: Int): Int = m match {
+    case Bell | BellUnread => bell
+    case Mentions => mentions
+    case _ => 0
+  }
+
+  /** 数のない印を出すか（数が 0 で、ミュートしていないチャンネルに未読があるとき）. */
+  def dot(m: String, unreadChannels: Boolean): Boolean = m == BellUnread && unreadChannels
+}
 
 /** 画面を見ているか（見えていて手前にある）. 見ている間は30秒ごとに送る. */
 final case class ViewingReq(viewing: Boolean) derives Encoder.AsObject, Decoder

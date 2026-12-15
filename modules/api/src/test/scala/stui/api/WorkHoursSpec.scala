@@ -177,7 +177,14 @@ class WorkHoursSpec extends ApiDbSuite {
     }
   }
 
-  test("画面の個人設定: 既定は Enter で送る. 変えると保存され、ほかの人には響かない") {
+  test("BadgeMode: 数え方ごとの数と、数のない印") {
+    assertEquals(BadgeMode.all.map(BadgeMode.count(_, 5, 2)), List(5, 5, 2, 0))
+    assert(BadgeMode.dot(BadgeMode.BellUnread, unreadChannels = true))
+    assert(!BadgeMode.dot(BadgeMode.Bell, unreadChannels = true))
+    assert(!BadgeMode.dot(BadgeMode.BellUnread, unreadChannels = false))
+  }
+
+  test("画面の個人設定: 既定は Enter で送り、未読の数はベルと同じ. 入れた項目だけ変わり、ほかの人には響かない. プッシュの数も同じ数え方") {
     if dbCfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
     else {
       val xa = xaFixture()
@@ -188,15 +195,33 @@ class WorkHoursSpec extends ApiDbSuite {
       for {
         _ <- add(a) *> add(b)
         p0 <- hours.uiPrefs(a)
-        _ = assertEquals(p0, UiPrefsDto(true))
-        _ <- hours.setUiPrefs(a, UiPrefsDto(false))
+        _ = assertEquals(p0, UiPrefsDto(true, BadgeMode.Bell))
+        _ <- hours.setUiPrefs(a, UiPrefsReq(enterSends = Some(false)))
         p1 <- hours.uiPrefs(a)
-        _ = assertEquals(p1, UiPrefsDto(false))
-        p2 <- hours.uiPrefs(b)
-        _ = assertEquals(p2, UiPrefsDto(true))
-        _ <- hours.setUiPrefs(a, UiPrefsDto(true))
-        p3 <- hours.uiPrefs(a)
-        _ = assertEquals(p3, UiPrefsDto(true))
+        _ = assertEquals(p1, UiPrefsDto(false, BadgeMode.Bell))
+        _ <- hours.setUiPrefs(a, UiPrefsReq(badgeMode = Some(BadgeMode.Mentions)))
+        p2 <- hours.uiPrefs(a)
+        _ = assertEquals(p2, UiPrefsDto(false, BadgeMode.Mentions))
+        pb <- hours.uiPrefs(b)
+        _ = assertEquals(pb, UiPrefsDto(true, BadgeMode.Bell))
+        // プッシュ通知に添える数: メンションと DM だけ（チャンネルの新着 1 件は数えない）
+        activity = new ActivityStore(xa)
+        notifier = new NotifyService(activity, ApiConfig(Set.empty, false, "http://localhost"), 60, None, Some(hours))
+        _ <- activity.notify(a, NotificationKind.Mention, None, None, None, "m", "")
+        _ <- activity.notify(a, NotificationKind.Channel, None, None, None, "c", "")
+        m = sbirds.push.PushMessage("t", "b", "/")
+        b1 <- notifier.withBadge(hours, a, m)
+        _ = assertEquals(b1.badge, Some(1))
+        _ <- hours.setUiPrefs(a, UiPrefsReq(badgeMode = Some(BadgeMode.Bell)))
+        b2 <- notifier.withBadge(hours, a, m)
+        _ = assertEquals(b2.badge, Some(2))
+        _ <- hours.setUiPrefs(a, UiPrefsReq(badgeMode = Some(BadgeMode.Off)))
+        b3 <- notifier.withBadge(hours, a, m)
+        _ = assertEquals(b3.badge, Some(0))
+        // 数のない印（ベル＋未読の印でベルが 0）
+        _ <- hours.setUiPrefs(b, UiPrefsReq(badgeMode = Some(BadgeMode.BellUnread)))
+        b4 <- notifier.withBadge(hours, b, m)
+        _ = assertEquals(b4.badge, None)
       } yield ()
     }
   }

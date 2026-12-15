@@ -34,6 +34,7 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case TooManyIds extends ErrorCode("STUI-1031", 400, "ids は100件までです")
   case TooManyRequests extends ErrorCode("STUI-1032", 429, "短い時間に要求が多すぎます。しばらく待ってからお試しください")
   case WorkHoursInvalid extends ErrorCode("STUI-1033", 400, "営業時間の指定が正しくありません")
+  case BadgeModeInvalid extends ErrorCode("STUI-1035", 400, "未読の数え方の指定が正しくありません")
   case OAuthScopeDenied extends ErrorCode("STUI-1034", 403, "連携サービスのトークンでは使えない操作です")
   case ChannelNameTaken extends ErrorCode("STUI-2001", 409, "同じ名前のチャンネルがすでにあります")
   case ChannelNotFound extends ErrorCode("STUI-2002", 404, "チャンネルが見つかりません")

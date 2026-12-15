@@ -159,6 +159,12 @@ def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
           <button :class='Keys.enterSends.mapC(e => if (e) "chip" else "chip active")' @click="Keys.setEnterSends(false)">{{ Keys.mod }}+Enter で送信・Enter で改行</button>
         </div>
       </div>
+      <div class="field"><span>タブ・アプリのアイコンに出す未読の数（プッシュ通知の印も同じ数え方）</span>
+        <div class="chips">
+          <button v-for="m in BadgeMode.all" :class='Keys.badgeMode.mapC(c => if (c == m) "chip active" else "chip")' @click="Keys.setBadgeMode(m)">{{ BadgeMode.label(m) }}</button>
+        </div>
+        <span class="muted small">{{ Keys.badgeMode.mapC(BadgeMode.describe) }}</span>
+      </div>
     </section>
 
     <section class="panel">

@@ -3,7 +3,7 @@ package stui.web
 import io.circe.syntax.*
 import io.github.ondeoma.scalactive.components.ComponentManager.*
 import org.scalajs.dom
-import stui.shared.UiPrefsDto
+import stui.shared.{BadgeMode, UiPrefsDto, UiPrefsReq}
 
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
@@ -39,15 +39,32 @@ object Keys {
 
   private def keep(on: Boolean): Unit = { enterSends := on; Prefs.set("enterSends", if (on) "1" else "0") }
 
+  /** タブ・アプリのアイコンの未読の数え方（BadgeMode）. */
+  val badgeMode: RV[String] = RV(Prefs.get("badgeMode", BadgeMode.Default))
+
+  private def keepBadge(m: String): Unit = {
+    badgeMode := m; Prefs.set("badgeMode", m); Store.updateTitle()
+  }
+
   /** サーバーから読む（ログインした後）. */
-  def load(): Unit = Api.get[UiPrefsDto]("/api/me/ui-prefs").foreach(p => keep(p.enterSends))
+  def load(): Unit = Api.get[UiPrefsDto]("/api/me/ui-prefs").foreach { p => keep(p.enterSends); keepBadge(p.badgeMode) }
 
   /** 変えて、サーバーに保存する（保存できなければ元に戻す）. */
   def setEnterSends(on: Boolean): Unit = {
     val before = enterSends.v
     keep(on)
-    Api.put[UiPrefsDto]("/api/me/ui-prefs", UiPrefsDto(on).asJson).failed.foreach { e =>
+    Api.put[UiPrefsDto]("/api/me/ui-prefs", UiPrefsReq(enterSends = Some(on)).asJson).failed.foreach { e =>
       keep(before)
+      Toasts.error(e)
+    }
+  }
+
+  /** 未読の数え方を変えて、サーバーに保存する（プッシュ通知の印も同じ数え方になる）. */
+  def setBadgeMode(m: String): Unit = {
+    val before = badgeMode.v
+    keepBadge(m)
+    Api.put[UiPrefsDto]("/api/me/ui-prefs", UiPrefsReq(badgeMode = Some(m)).asJson).failed.foreach { e =>
+      keepBadge(before)
       Toasts.error(e)
     }
   }

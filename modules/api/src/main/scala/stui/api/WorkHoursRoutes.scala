@@ -44,7 +44,12 @@ final class WorkHoursRoutes(store: WorkHoursStore, val sessions: SessionAuth, va
     authed(req)(s => store.uiPrefs(s.user.id).flatMap(Ok(_)))
 
   private def putUiPrefs(req: Request[IO]): IO[Response[IO]] =
-    authed(req)(s => body[UiPrefsDto](req)(p => store.setUiPrefs(s.user.id, p) *> Ok(p)))
+    authed(req)(s =>
+      body[UiPrefsReq](req)(p =>
+        if p.badgeMode.exists(m => !BadgeMode.all.contains(m)) then err(ErrorCode.BadgeModeInvalid)
+        else store.setUiPrefs(s.user.id, p) *> store.uiPrefs(s.user.id).flatMap(Ok(_))
+      )
+    )
 
   /** 画面は見ている間30秒ごとに送る. 届かなくなっても、少し待てば見ていない扱いに戻る. */
   private def postViewing(req: Request[IO]): IO[Response[IO]] =
