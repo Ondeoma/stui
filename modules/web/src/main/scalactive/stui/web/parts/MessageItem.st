@@ -173,7 +173,7 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
             </a>
           </div>
           <div v-if="props.m.reactions.nonEmpty" class="reacts">
-            <button v-for="r in props.m.reactions" :key="r.emoji" :class="chipClass(r)" :title="names(r)" @click="react(s, props, r.emoji)">
+            <button v-for="r in props.m.reactions" :key="r.emoji" :class="chipClass(r)" :data-tip="names(r)" :aria-label="names(r)" @click="react(s, props, r.emoji)">
               <img v-if="Emojis.image(r.emoji).isDefined" :src='Emojis.image(r.emoji).getOrElse("")' :alt="r.emoji" class="cemoji">
               <template v-else>{{ r.emoji }}</template> {{ r.users.size }}</button>
           </div>
@@ -245,6 +245,13 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
 .reacts { display: flex; gap: .3rem; flex-wrap: wrap; margin-top: .3rem; }
 .react { font-size: .85rem; padding: .08rem .5rem; border-radius: 999px; gap: .3rem; line-height: 1.35; }
 .react.on { border-color: var(--accent); background: var(--accent-weak); color: var(--accent); }
+/* 付けた人の一覧: ブラウザの title は出るまで待たされるので、自前ですぐ出す */
+.react { position: relative; }
+.react[data-tip]::after { content: attr(data-tip); position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 50;
+  width: max-content; max-width: 280px; padding: .3rem .55rem; border-radius: 6px; background: var(--fg); color: var(--bg);
+  font-size: .78rem; line-height: 1.45; white-space: normal; text-align: left; pointer-events: none;
+  opacity: 0; visibility: hidden; transition: opacity .08s; box-shadow: var(--shadow); }
+.react[data-tip]:hover::after, .react[data-tip]:focus-visible::after { opacity: 1; visibility: visible; transition-delay: .05s; }
 .cemoji { width: 18px; height: 18px; object-fit: contain; vertical-align: -3px; }
 .replies { display: inline-flex; gap: .35rem; align-items: center; margin-top: .3rem; border: 1px solid transparent; background: none; padding: .2rem .4rem;
   border-radius: 7px; }

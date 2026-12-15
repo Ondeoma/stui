@@ -28,6 +28,19 @@ function coloredCells(colors) {
   ]
 }
 
+/** 貼った画像の初めの幅（大きい画像は IMAGE_WIDTH に縮める。小さいものと、読めなかったものはそのまま）。ハンドルで変えられる。 */
+const IMAGE_WIDTH = 360
+function initialWidth(src) {
+  return new Promise((resolve) => {
+    const img = new window.Image()
+    const done = (w) => { clearTimeout(timer); resolve(w) }
+    const timer = setTimeout(() => done(null), 5000)
+    img.onload = () => done(img.naturalWidth > IMAGE_WIDTH ? IMAGE_WIDTH : null)
+    img.onerror = () => done(null)
+    img.src = src
+  })
+}
+
 /** 画像: 角・左右のハンドルで大きさを変えられ、寄せ方向（左・中央・右）を持つ。 */
 const AlignedImage = Image.extend({
   addAttributes() {
@@ -141,7 +154,7 @@ export function createEditor(area, opts) {
         const r = await opts.upload(f)
         if (!r || editor.isDestroyed) continue
         const node = r.image
-          ? { type: 'image', attrs: { src: r.url, alt: r.name } }
+          ? { type: 'image', attrs: { src: r.url, alt: r.name, width: await initialWidth(r.url) } }
           : [{ type: 'text', text: r.name, marks: [{ type: 'link', attrs: { href: r.url } }] }, { type: 'text', text: ' ' }]
         editor.chain().insertContentAt(Math.min(at, editor.state.doc.content.size), node).run()
       } catch (e) {
