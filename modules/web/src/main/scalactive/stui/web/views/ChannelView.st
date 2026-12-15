@@ -31,7 +31,7 @@ case class State(channel: RV[Option[ChannelDto]] = RV(None),
                  bookmarks: RV[List[BookmarkDto]] = RV(Nil),
                  pins: RV[List[MessageDto]] = RV(Nil),
                  members: RV[List[ChannelMemberDto]] = RV(Nil),
-                 settings: RV[Boolean] = RV(false),
+                 settings: RV[Option[(ChannelDto, String)]] = RV(None),
                  addBookmark: RV[Boolean] = RV(false),
                  bmTitle: RV[String] = RV(""),
                  bmUrl: RV[String] = RV(""),
@@ -209,6 +209,10 @@ def togglePane(s: State, props: Props, p: String): Unit =
     if (p == "members") loadMembers(s, props)
   }
 
+/** 設定のモーダルは開いたときのチャンネルで描く。同期で s.channel が変わっても作り直さない（入力中の内容やタブを保つ）. */
+def openSettings(s: State, t: String): Unit = s.settings := s.channel.v.map(_ -> t)
+def settingsChanged(s: State, n: ChannelDto, t: String): Unit = { s.channel := Some(n); s.settings := Some(n -> t) }
+
 def loadPins(s: State, props: Props): Unit = Api.pins(props.channelId).foreach(s.pins := _)
 def loadMembers(s: State, props: Props): Unit = Api.members(props.channelId).foreach(s.members := _)
 
@@ -302,7 +306,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
         <div class="hbtns">
           <button :class='tabCls(s, "members")' title="メンバー" @click='togglePane(s, props, "members")'>👤 {{ memberCount(s) }}</button>
           <button :class='tabCls(s, "pins")' title="ピン留め" @click='togglePane(s, props, "pins")'>📌</button>
-          <button class="ghost hb gear" title="チャンネルの設定" @click="s.settings := true">⚙</button>
+          <button class="ghost hb gear" title="チャンネルの設定" @click='openSettings(s, "general")'>⚙</button>
         </div>
       </header>
       <div v-if="showBookmarks(s)" class="bookmarks">
@@ -327,7 +331,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
           <p class="muted">{{ topic(s) }}</p>
           <div class="row intro-btns">
             <button v-if="memberNotDm(s)" class="small" @click="s.addBookmark := true">🔖 ブックマークを追加</button>
-            <button v-if="memberNotDm(s)" class="small" @click="s.settings := true">👤 メンバーを追加</button>
+            <button v-if="memberNotDm(s)" class="small" @click='openSettings(s, "members")'>👤 メンバーを追加</button>
           </div>
         </div>
         <template v-for="r in rows(s)" :key="r.m.id">
@@ -368,7 +372,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
       <div class="resizer" title="ドラッグで幅を変える（ダブルクリックで元の幅）" @pointerdown="resizer(s, event)" @dblclick="resetPane(s)"></div>
       <div class="phead"><b>👤 メンバー（{{ s.members.mapC(_.size.toString) }}）</b><span class="grow"></span><button class="ghost" @click="closePane(s, props)">✕</button></div>
       <div class="pbody">
-        <button v-if="memberNotDm(s)" class="small add-m" @click="s.settings := true">＋ メンバーを追加</button>
+        <button v-if="memberNotDm(s)" class="small add-m" @click='openSettings(s, "members")'>＋ メンバーを追加</button>
         <div v-for="m in s.members" :key="m.user.id" class="member" @click="openMember(m.user)">
           <Avatar :user="Some(person(m.user))" :size="28" /><span class="grow">{{ m.user.name }}</span>
           <span v-if="m.user.bot" class="muted small">APP</span>
@@ -377,9 +381,8 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
       </div>
     </aside>
   </div>
-  <template v-if="s.settings">
-    <ChannelSettings v-for="c in s.channel.mapC(_.toList)" :channel="c" :onClose="_ => s.settings := false" :onChanged="n => s.channel := Some(n)" />
-  </template>
+  <ChannelSettings v-for="x in s.settings.mapC(_.toList)" :key="x._1.id.toString" :channel="x._1" :tab="x._2" :onClose="_ => s.settings := None"
+    :onChanged="(n, t) => settingsChanged(s, n, t)" />
 </template>
 
 <style scoped>

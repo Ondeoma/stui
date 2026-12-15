@@ -6,16 +6,18 @@ import stui.shared.*
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 
 // チャンネルの設定: 概要（名前・トピック・説明・アーカイブ・非公開にする）・通知・メンバー・連携（Webhook・定期メッセージ）
-case class Props(channel: ChannelDto, onClose: Unit => Unit = _ => (), onChanged: ChannelDto => Unit = _ => ())
+/** tab: 開いたときのタブ。onChanged には、変わったチャンネルと今のタブを渡す（作り直してもタブを保つため）. */
+case class Props(channel: ChannelDto, tab: String = "general", onClose: Unit => Unit = _ => (), onChanged: (ChannelDto, String) => Unit = (_, _) => ())
 
 case class State(tab: RV[String], name: RV[String], topic: RV[String], purpose: RV[String], notifyLevel: RV[String], muted: RV[Boolean],
                  members: RV[List[ChannelMemberDto]] = RV(Nil), incoming: RV[List[IncomingHookDto]] = RV(Nil),
                  outgoing: RV[List[OutgoingHookDto]] = RV(Nil), scheduled: RV[List[ScheduledDto]] = RV(Nil),
                  hookName: RV[String] = RV(""), hookIcon: RV[String] = RV("🤖"), outName: RV[String] = RV(""), outUrl: RV[String] = RV(""),
                  outWords: RV[String] = RV(""), newUrl: RV[String] = RV(""), newSecret: RV[String] = RV(""), editSched: RV[Option[ScheduledDto]] = RV(None),
-                 newSched: RV[Boolean] = RV(false))
+                 newSched: RV[Boolean] = RV(false), candidates: RV[List[UserBrief]] = RV(Nil), filter: RV[String] = RV(""),
+                 adding: RV[Set[java.util.UUID]] = RV(Set.empty))
 
-def initState(props: Props) = State(RV(if (ChannelKind.isDm(props.channel.kind)) "notify" else "general"), RV(props.channel.name),
+def initState(props: Props) = State(RV(if (ChannelKind.isDm(props.channel.kind)) "notify" else props.tab), RV(props.channel.name),
   RV(props.channel.topic), RV(props.channel.purpose), RV(props.channel.notifyLevel), RV(props.channel.muted))
 
 def c(props: Props): ChannelDto = props.channel
@@ -23,10 +25,13 @@ def isDm(props: Props): Boolean = ChannelKind.isDm(props.channel.kind)
 def canManage(props: Props): Boolean = props.channel.role.contains(ChannelRole.Admin) || Store.me.v.exists(_.isAdmin)
 def isAdmin: Boolean = Store.me.v.exists(_.isAdmin)
 
-def mounted(s: State, props: Props): Unit = { loadMembers(s, props); Emojis.load() }
+def mounted(s: State, props: Props): Unit = { loadMembers(s, props); Emojis.load(); if (props.tab == "members") loadCandidates(s, props) }
+
+def changed(s: State, props: Props, n: ChannelDto): Unit = props.onChanged(n, s.tab.v)
 
 def tab(s: State, props: Props, t: String): Unit = {
   s.tab := t
+  if (t == "members" && s.candidates.v.isEmpty) loadCandidates(s, props)
   if (t == "hooks") loadHooks(s, props)
 }
 
@@ -42,35 +47,35 @@ def loadHooks(s: State, props: Props): Unit = {
 
 def saveGeneral(s: State, props: Props): Unit =
   Toasts.report(Api.updateChannel(props.channel.id, UpdateChannelReq(Option.when(canManage(props))(s.name.v), Some(s.topic.v), Some(s.purpose.v), None, None))) { n =>
-    Store.replace(n); props.onChanged(n); Toasts.show("保存しました")
+    Store.replace(n); changed(s, props, n); Toasts.show("保存しました")
   }
 
 def saveNotify(s: State, props: Props): Unit =
   Toasts.report(Api.prefs(props.channel.id, MemberPrefReq(None, Some(s.muted.v), Some(s.notifyLevel.v), None))) { n =>
-    Store.replace(n); props.onChanged(n); Toasts.show("通知の設定を保存しました")
+    Store.replace(n); changed(s, props, n); Toasts.show("通知の設定を保存しました")
   }
 
-def archive(props: Props, on: Boolean): Unit =
+def archive(s: State, props: Props, on: Boolean): Unit =
   Dialog.confirm(if (on) s"#${props.channel.name} をアーカイブしますか？（投稿できなくなります。メッセージは残ります）" else "アーカイブを戻しますか？",
     if (on) "アーカイブする" else "戻す") {
-    Toasts.report(Api.updateChannel(props.channel.id, UpdateChannelReq(None, None, None, Some(on), None))) { n => Store.replace(n); props.onChanged(n) }
+    Toasts.report(Api.updateChannel(props.channel.id, UpdateChannelReq(None, None, None, Some(on), None))) { n => Store.replace(n); changed(s, props, n) }
   }
 
-def autoJoin(props: Props, on: Boolean): Unit =
+def autoJoin(s: State, props: Props, on: Boolean): Unit =
   Toasts.report(Api.updateChannel(props.channel.id, UpdateChannelReq(None, None, None, None, Some(on)))) { n =>
-    Store.replace(n); props.onChanged(n); Toasts.show(if (on) "全員を参加させ、新しい人も自動で参加するようにしました" else "自動参加をやめました")
+    Store.replace(n); changed(s, props, n); Toasts.show(if (on) "全員を参加させ、新しい人も自動で参加するようにしました" else "自動参加をやめました")
   }
 
-def voice(props: Props, on: Boolean): Unit =
+def voice(s: State, props: Props, on: Boolean): Unit =
   Toasts.report(Api.updateChannel(props.channel.id, UpdateChannelReq(None, None, None, None, None, Some(on)))) { n =>
-    Store.replace(n); props.onChanged(n); Toasts.show(if (on) "ボイスチャンネルにしました" else "ボイスチャンネルをやめました")
+    Store.replace(n); changed(s, props, n); Toasts.show(if (on) "ボイスチャンネルにしました" else "ボイスチャンネルをやめました")
   }
 
-def makePrivate(props: Props): Unit =
+def makePrivate(s: State, props: Props): Unit =
   Dialog.confirm(s"#${props.channel.name} を非公開チャンネルにしますか？ メンバー以外は、過去のメッセージも含めて見られなくなります。自動参加もやめます。公開には戻せません。",
     "非公開にする") {
     Toasts.report(Api.updateChannel(props.channel.id, UpdateChannelReq(None, None, None, None, None, kind = Some(ChannelKind.Private)))) { n =>
-      Store.replace(n); props.onChanged(n); Toasts.show("非公開チャンネルにしました")
+      Store.replace(n); changed(s, props, n); Toasts.show("非公開チャンネルにしました")
     }
   }
 
@@ -87,8 +92,24 @@ def leave(props: Props): Unit =
 def hide(props: Props): Unit =
   Toasts.report(Api.prefs(props.channel.id, MemberPrefReq(None, None, None, Some(true)))) { _ => props.onClose(()); Store.loadChannels(); Router.go("/") }
 
-def addMember(s: State, props: Props, u: UserBrief): Unit =
-  Toasts.report(Api.addMembers(props.channel.id, List(u.id))) { _ => Store.forgetMembers(props.channel.id); loadMembers(s, props) }
+def addMember(s: State, props: Props, u: UserBrief): Unit = {
+  s.adding := s.adding.v + u.id
+  val f = Api.addMembers(props.channel.id, List(u.id))
+  f.onComplete(_ => s.adding := s.adding.v - u.id)
+  Toasts.report(f) { _ => Store.forgetMembers(props.channel.id); loadMembers(s, props) }
+}
+
+/** まだ参加していない人の候補（ボットを除く。IdP にいて未ログインの人は検索で出す）. */
+def loadCandidates(s: State, props: Props): Unit = Api.users("", 500).foreach(us => s.candidates := us.filterNot(_.bot))
+
+def nonMembers(s: State): CRV[List[UserBrief]] = computed {
+  val ids = s.members.v.map(_.user.id).toSet
+  val q = s.filter.v.trim.toLowerCase
+  s.candidates.v.filter(u => !ids(u.id) && (q.isEmpty || u.name.toLowerCase.contains(q)))
+}
+
+def addLabel(s: State, u: UserBrief) = s.adding.mapC(a => if (a(u.id)) "追加中…" else "追加")
+def isAdding(s: State, u: UserBrief) = s.adding.mapC(_(u.id))
 
 def removeMember(s: State, props: Props, m: ChannelMemberDto): Unit =
   Dialog.confirm(s"${m.user.name} さんをチャンネルから外しますか？", "外す") {
@@ -168,13 +189,13 @@ def baseUrl: String = org.scalajs.dom.window.location.origin
       <div class="actions left"><button class="primary" @click="saveGeneral(s, props)">保存</button></div>
       <hr>
       <div class="danger-zone">
-        <button v-if="canManage(props) && !props.channel.archived" @click="archive(props, true)">アーカイブする</button>
-        <button v-if="canManage(props) && props.channel.archived" @click="archive(props, false)">アーカイブを戻す</button>
-        <button v-if="isAdmin && !props.channel.autoJoin" @click="autoJoin(props, true)">全員を自動で参加させる</button>
-        <button v-if="isAdmin && props.channel.autoJoin" @click="autoJoin(props, false)">自動参加をやめる</button>
-        <button v-if="canManage(props) && !isDm(props) && !props.channel.voice" @click="voice(props, true)">🔊 ボイスチャンネルにする</button>
-        <button v-if="canManage(props) && !isDm(props) && props.channel.voice" @click="voice(props, false)">ボイスチャンネルをやめる</button>
-        <button v-if='canManage(props) && props.channel.kind == ChannelKind.Public' @click="makePrivate(props)">🔒 非公開チャンネルにする</button>
+        <button v-if="canManage(props) && !props.channel.archived" @click="archive(s, props, true)">アーカイブする</button>
+        <button v-if="canManage(props) && props.channel.archived" @click="archive(s, props, false)">アーカイブを戻す</button>
+        <button v-if="isAdmin && !props.channel.autoJoin" @click="autoJoin(s, props, true)">全員を自動で参加させる</button>
+        <button v-if="isAdmin && props.channel.autoJoin" @click="autoJoin(s, props, false)">自動参加をやめる</button>
+        <button v-if="canManage(props) && !isDm(props) && !props.channel.voice" @click="voice(s, props, true)">🔊 ボイスチャンネルにする</button>
+        <button v-if="canManage(props) && !isDm(props) && props.channel.voice" @click="voice(s, props, false)">ボイスチャンネルをやめる</button>
+        <button v-if='canManage(props) && props.channel.kind == ChannelKind.Public' @click="makePrivate(s, props)">🔒 非公開チャンネルにする</button>
         <button v-if="props.channel.member" @click="leave(props)">退出する</button>
         <button v-if="isAdmin" class="danger" @click="remove(props)">チャンネルを削除</button>
       </div>
@@ -198,6 +219,15 @@ def baseUrl: String = org.scalajs.dom.window.location.origin
           <button v-if="canManage(props) && !m.user.bot" class="small ghost" @click="setRole(s, props, m)">{{ if (m.role == "admin") "管理者を外す" else "管理者にする" }}</button>
           <button v-if="canManage(props)" class="small ghost" @click="removeMember(s, props, m)">外す</button>
         </div>
+      </div>
+      <h3 class="cand-h">まだ参加していない人</h3>
+      <input type="text" class="cand-filter" placeholder="名前で絞り込む" v-model="s.filter">
+      <div class="members">
+        <div v-for="u in nonMembers(s)" :key="u.id" class="member">
+          <Avatar :user="Some(person(u))" :size="26" /><span class="grow">{{ u.name }}</span>
+          <button class="small" :disabled="isAdding(s, u)" @click="addMember(s, props, u)">{{ addLabel(s, u) }}</button>
+        </div>
+        <div v-if="nonMembers(s).mapC(_.isEmpty)" class="muted small">追加できる人はいません。</div>
       </div>
     </div>
 
@@ -267,6 +297,8 @@ h3 { font-size: .95rem; margin: 1.2rem 0 .3rem; }
 .danger-zone { display: flex; flex-wrap: wrap; gap: .5rem; }
 .danger { color: var(--danger); border-color: var(--danger); }
 .members { margin-top: .6rem; max-height: 50vh; overflow-y: auto; }
+.cand-h { margin: 1rem 0 .3rem; font-size: .95rem; }
+.cand-filter { width: 100%; }
 .member { display: flex; align-items: center; gap: .5rem; padding: .3rem .2rem; border-bottom: 1px solid var(--line); }
 .hook { display: flex; align-items: center; gap: .5rem; padding: .35rem 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 20rem; }
