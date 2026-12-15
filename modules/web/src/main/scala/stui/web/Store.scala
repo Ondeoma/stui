@@ -109,12 +109,8 @@ object Store {
     dom.window.setTimeout(() => Api.unread().foreach(u => if (u != unread.v) unread := u), 300)
   }
 
-  /** タブの題名に未読の数を出す. */
-  def updateTitle(): Unit = {
-    val n = channels.v.filterNot(_.muted).map(_.mentions).sum
-    val base = dom.document.title.replaceAll("^\\(\\d+\\) ", "")
-    dom.document.title = if (n > 0) s"($n) $base" else base
-  }
+  /** 未読の数（ミュートしていないチャンネルのメンション）を、タブの題名・アイコンとアプリのアイコンに出す. */
+  def updateTitle(): Unit = sbirds.web.Badge.set(channels.v.filterNot(_.muted).map(_.mentions).sum)
 
   def reloadMe(): Unit = {
     memberCache = Map.empty
