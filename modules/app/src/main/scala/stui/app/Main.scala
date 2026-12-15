@@ -9,6 +9,7 @@ import doobie.implicits.*
 import org.http4s.*
 import org.http4s.ember.client.EmberClientBuilder
 import org.http4s.ember.server.EmberServerBuilder
+import sbirds.http.ServerTls.buildWithTls
 import sbirds.http.{Errors, Health, Spa, UserEventRoutes, UserReconciler}
 import stui.core.ErrorCode
 import stui.api.*
@@ -170,7 +171,7 @@ object Main extends IOApp.Simple {
           .withPort(Port.fromInt(cfg.port).getOrElse(port"8080"))
           .withShutdownTimeout(5.seconds)
           .withHttpApp(httpApp)
-          .build
+          .buildWithTls
         _ <- Resource.eval(sbirds.observe.Log.println(s"[stui] listening on :${cfg.port} (${cfg.api.publicUrl})"))
       } yield ()).useForever
     } yield ()

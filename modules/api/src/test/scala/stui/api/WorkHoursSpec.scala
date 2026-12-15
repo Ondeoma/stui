@@ -4,7 +4,6 @@ import sbirds.push.{PushService, PushStore, Subscription, WebPush}
 import cats.effect.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
-import munit.CatsEffectSuite
 import org.http4s.*
 import org.http4s.client.Client
 import org.http4s.dsl.io.*
@@ -68,7 +67,7 @@ class WorkHoursSpec extends ApiDbSuite {
   }
 
   test("営業時間外は溜め、営業時間に入ったら送る. 画面で読んだ分は送らない") {
-    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
+    if dbCfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
     else {
       val xa = xaFixture()
       val hours = new WorkHoursStore(xa)
@@ -126,7 +125,7 @@ class WorkHoursSpec extends ApiDbSuite {
   }
 
   test("画面を見ている間は送らない設定: 見ている間だけ送らず、見ていなければ送る. 既定は見ていても送る") {
-    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
+    if dbCfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
     else {
       val xa = xaFixture()
       val hours = new WorkHoursStore(xa)
@@ -179,7 +178,7 @@ class WorkHoursSpec extends ApiDbSuite {
   }
 
   test("画面の個人設定: 既定は Enter で送る. 変えると保存され、ほかの人には響かない") {
-    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
+    if dbCfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
     else {
       val xa = xaFixture()
       val hours = new WorkHoursStore(xa)

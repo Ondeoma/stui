@@ -303,7 +303,7 @@ final class MattermostImporter(src: MattermostSource,
         all <- src.emoji
         n <- all.filter(e => !done.contains(e.id) && e.name.matches("^[a-z0-9_+-]{2,32}$")).traverse { e =>
           val file = dir.resolve("emoji").resolve(e.id).resolve("image")
-          imageType(file) match {
+          sbirds.http.TempUpload.imageType(FPath.fromNioPath(file)).flatMap {
             case None => IO.pure(0)
             case Some(ct) =>
               store.emojiExists(e.name).ifM(
@@ -318,13 +318,4 @@ final class MattermostImporter(src: MattermostSource,
         _ <- log(s"カスタム絵文字: 新しく $n")
       } yield MattermostImportReport(emoji = n)
   }
-
-  /** 画像の種類（先頭のバイトで見分ける）。 */
-  private def imageType(p: Path): Option[String] =
-    Option.when(Files.isRegularFile(p))(p).flatMap { f =>
-      val in = Files.newInputStream(f)
-      val h = try in.readNBytes(12)
-      finally in.close()
-      sbirds.shared.ImageType.detect(h)
-    }
 }

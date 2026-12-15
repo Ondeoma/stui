@@ -1,11 +1,9 @@
 package stui.api
 
-import sbirds.db.*
 import cats.effect.*
 import cats.syntax.all.*
 import io.circe.Json
 import io.circe.syntax.*
-import munit.CatsEffectSuite
 import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import org.http4s.headers.Authorization
@@ -15,24 +13,10 @@ import stui.db.*
 import java.util.UUID
 
 /**
- * DB を使うテストの土台. TEST_DATABASE_URL がなければ、各テストは cfg を見て飛ばす
+ * DB を使うテストの土台（sbirds-lib の testkit）. TEST_DATABASE_URL がなければ、各テストは dbCfg を見て飛ばす
  * （例: jdbc:postgresql://localhost:54379/stui_test）.
  */
-trait ApiDbSuite extends CatsEffectSuite {
-
-  protected val cfg: Option[DbConfig] = sys.env.get("TEST_DATABASE_URL").map(url =>
-    DbConfig(url, sys.env.getOrElse("TEST_DATABASE_USER", "stui"), sys.env.getOrElse("TEST_DATABASE_PASSWORD", "stui"))
-  )
-
-  protected val xaFixture = ResourceSuiteLocalFixture(
-    "xa",
-    cfg.fold(Resource.eval(IO.raiseError[doobie.Transactor[IO]](new RuntimeException("no db"))))(c =>
-      Resource.eval(Database.migrate(c)) *> Database.transactor(c)
-    )
-  )
-
-  override def munitFixtures = if cfg.isDefined then List(xaFixture) else Nil
-}
+abstract class ApiDbSuite extends sbirds.testkit.DbSuite("stui")
 
 /**
  * 本番と同じ組み立て（Main.scala）のうち、API のテストで使うルート。

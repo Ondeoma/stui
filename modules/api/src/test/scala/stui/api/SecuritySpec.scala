@@ -41,7 +41,7 @@ class SecuritySpec extends ApiDbSuite {
   }
 
   test("セッションには ID トークンではなく要る項目だけを持つ・前の版が持った ID トークンでもアプリの一覧が読める") {
-    if cfg.isEmpty then skip
+    if dbCfg.isEmpty then skip
     else {
       val e = new ApiTestEnv(xaFixture())
       val xa = xaFixture()
@@ -83,7 +83,7 @@ class SecuritySpec extends ApiDbSuite {
   }
 
   test("連携のトークンは連携向けの API だけ使える（chat スコープなら本人と同じ範囲）。期限が付く") {
-    if cfg.isEmpty then skip
+    if dbCfg.isEmpty then skip
     else {
       val e = new ApiTestEnv(xaFixture())
       val tag = UUID.randomUUID().toString.take(8)
@@ -126,7 +126,7 @@ class SecuritySpec extends ApiDbSuite {
   }
 
   test("非公開チャンネルから外された人は、ボイスからも外れ、状態の更新・取り決めの受け渡しもできない") {
-    if cfg.isEmpty then skip
+    if dbCfg.isEmpty then skip
     else {
       val e = new ApiTestEnv(xaFixture())
       val voice = new VoiceStore(xaFixture())
@@ -158,7 +158,7 @@ class SecuritySpec extends ApiDbSuite {
   }
 
   test("種類ごとにメールを止めると、その種類の通知のメールは送らない") {
-    if cfg.isEmpty then skip
+    if dbCfg.isEmpty then skip
     else {
       val e = new ApiTestEnv(xaFixture())
       val tag = UUID.randomUUID().toString.take(8)
@@ -180,7 +180,7 @@ class SecuritySpec extends ApiDbSuite {
   }
 
   test("表示名は 60 文字まで・改行なし") {
-    if cfg.isEmpty then skip
+    if dbCfg.isEmpty then skip
     else {
       val e = new ApiTestEnv(xaFixture())
       val tag = UUID.randomUUID().toString.take(8)
@@ -202,7 +202,7 @@ class SecuritySpec extends ApiDbSuite {
   }
 
   test("宛先が内部を指すようになった送信の Webhook も、消せる") {
-    if cfg.isEmpty then skip
+    if dbCfg.isEmpty then skip
     else {
       val e = new ApiTestEnv(xaFixture())
       val tag = UUID.randomUUID().toString.take(8)
@@ -238,7 +238,7 @@ class SecuritySpec extends ApiDbSuite {
   }
 
   test("送信の Webhook の署名の鍵: DB には暗号文だけ. 作ったとき・作り直したときだけ返す. 平文・v1 は起動のときに v2 に移す") {
-    if cfg.isEmpty then skip
+    if dbCfg.isEmpty then skip
     else {
       val xa = xaFixture()
       val e = new ApiTestEnv(xa, webhookAllowPrivate = true)

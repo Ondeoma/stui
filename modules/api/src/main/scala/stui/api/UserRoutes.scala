@@ -109,10 +109,9 @@ final class UserRoutes(users: UserStore,
         case None => err(ErrorCode.StorageNotConfigured, "画像の保存先（S3）が設定されていません")
         case Some(store) =>
           withUpload(req, avatarMaxBytes)(up =>
-            if !Images.types.contains(up.contentType) then err(ErrorCode.ImageTypeUnsupported)
-            else {
+            uploadedImage(up, ErrorCode.ImageTypeUnsupported) { ct =>
               val key = s"avatars/${s.user.id}/${UUID.randomUUID()}"
-              store.put(key, up.path, up.contentType) *> replaceAvatar(s.user.id, Some(key)) *>
+              store.put(key, up.path, ct) *> replaceAvatar(s.user.id, Some(key)) *>
                 users.find(s.user.id).flatMap(u => Ok(Json.obj("avatarUrl" -> u.flatMap(_.avatarUrl).asJson)))
             }
           )

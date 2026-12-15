@@ -5,7 +5,6 @@ import cats.effect.*
 import cats.syntax.all.*
 import doobie.implicits.*
 import io.circe.Json
-import munit.CatsEffectSuite
 import stui.core.*
 import stui.shared.*
 
@@ -13,20 +12,7 @@ import java.time.{Instant, ZoneId}
 import java.util.UUID
 
 /** DB を使うテスト。TEST_DATABASE_URL がなければ飛ばす（例: jdbc:postgresql://localhost:54379/stui_test）。 */
-class StoreSpec extends CatsEffectSuite {
-
-  private val cfg: Option[DbConfig] = sys.env.get("TEST_DATABASE_URL").map(url =>
-    DbConfig(url, sys.env.getOrElse("TEST_DATABASE_USER", "stui"), sys.env.getOrElse("TEST_DATABASE_PASSWORD", "stui"))
-  )
-
-  private val xaFixture = ResourceSuiteLocalFixture(
-    "xa",
-    cfg.fold(Resource.eval(IO.raiseError[doobie.Transactor[IO]](new RuntimeException("no db"))))(c =>
-      Resource.eval(Database.migrate(c)) *> Database.transactor(c)
-    )
-  )
-
-  override def munitFixtures = if cfg.isDefined then List(xaFixture) else Nil
+class StoreSpec extends sbirds.testkit.DbSuite("stui") {
 
   final case class Stores(users: UserStore,
                           channels: ChannelStore,
@@ -36,22 +22,18 @@ class StoreSpec extends CatsEffectSuite {
                           activity: ActivityStore,
                           hooks: HookStore)
 
-  private def withDb(name: String)(body: Stores => IO[Unit]): Unit =
-    test(name) {
-      if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
-      else {
-        val xa = xaFixture()
-        val messages = new MessageStore(xa)
-        body(Stores(
-          new UserStore(xa),
-          new ChannelStore(xa),
-          messages,
-          new SearchStore(xa, messages),
-          new ScheduleStore(xa, messages),
-          new ActivityStore(xa),
-          new HookStore(xa, TestBox.box)
-        ))
-      }
+  private def withStores(name: String)(body: Stores => IO[Unit]): Unit =
+    withDb(name) { xa =>
+      val messages = new MessageStore(xa)
+      body(Stores(
+        new UserStore(xa),
+        new ChannelStore(xa),
+        messages,
+        new SearchStore(xa, messages),
+        new ScheduleStore(xa, messages),
+        new ActivityStore(xa),
+        new HookStore(xa, TestBox.box)
+      ))
     }
 
   private def user(st: Stores, name: String): IO[User] = st.users.upsert(s"test:${UUID.randomUUID()}", name, None, None)
@@ -63,7 +45,7 @@ class StoreSpec extends CatsEffectSuite {
     st.messages.insert(NewMessage(c, root, false, u, "user", "web", doc, RichText.toPlain(doc), Json.obj()))
   }
 
-  withDb("IdP の利用者を先に登録すると候補に出て、ログインしたときに同じ利用者になる") { st =>
+  withStores("IdP の利用者を先に登録すると候補に出て、ログインしたときに同じ利用者になる") { st =>
     val sub = s"test:${UUID.randomUUID()}"
     val name = uniq("先に登録")
     val mail = s"${UUID.randomUUID()}@example.com"
@@ -83,7 +65,7 @@ class StoreSpec extends CatsEffectSuite {
     } yield ()
   }
 
-  withDb("チャンネルの作成・名前の重複・参加と未読の数") { st =>
+  withStores("チャンネルの作成・名前の重複・参加と未読の数") { st =>
     for {
       a <- user(st, "山田 太郎")
       b <- user(st, "佐藤 花子")
@@ -106,7 +88,7 @@ class StoreSpec extends CatsEffectSuite {
     } yield ()
   }
 
-  withDb("スレッド: 返信数・フォロー・チャンネルの一覧には出さない・削除") { st =>
+  withStores("スレッド: 返信数・フォロー・チャンネルの一覧には出さない・削除") { st =>
     for {
       a <- user(st, "親 の人")
       b <- user(st, "返信 する人")
@@ -134,7 +116,7 @@ class StoreSpec extends CatsEffectSuite {
     } yield ()
   }
 
-  withDb("リアクション・ピン留め・保存") { st =>
+  withStores("リアクション・ピン留め・保存") { st =>
     for {
       a <- user(st, "リアクション")
       c <- st.channels.create(uniq("リアクション"), ChannelKind.Private, "", "", a.id, Nil).map(_.toOption.get)
@@ -153,7 +135,7 @@ class StoreSpec extends CatsEffectSuite {
     } yield ()
   }
 
-  withDb("DM: 同じ顔ぶれは1つ・グループ DM・自分だけの DM") { st =>
+  withStores("DM: 同じ顔ぶれは1つ・グループ DM・自分だけの DM") { st =>
     for {
       a <- user(st, "DM A")
       b <- user(st, "DM B")
@@ -171,7 +153,7 @@ class StoreSpec extends CatsEffectSuite {
     } yield ()
   }
 
-  withDb("参加の変更履歴: チャンネルの作成・DM・メンバーの追加で、参加した人ごとに member.joined を残す") { st =>
+  withStores("参加の変更履歴: チャンネルの作成・DM・メンバーの追加で、参加した人ごとに member.joined を残す") { st =>
     def joined(after: Long, c: UUID) = st.messages.eventsAfter(after).map(_.filter(_._2 == c).flatMap(_._3).toSet)
     for {
       a <- user(st, "参加 A")
@@ -197,7 +179,7 @@ class StoreSpec extends CatsEffectSuite {
     } yield ()
   }
 
-  withDb("検索: 日本語の部分一致・かなの揺れ・絞り込み・見られないチャンネルは除く") { st =>
+  withStores("検索: 日本語の部分一致・かなの揺れ・絞り込み・見られないチャンネルは除く") { st =>
     val word = "検索" + UUID.randomUUID().toString.filter(_.isDigit).take(6)
     for {
       a <- user(st, "検索 する人")
@@ -246,7 +228,7 @@ class StoreSpec extends CatsEffectSuite {
     } yield ()
   }
 
-  withDb("リマインダー: 時刻になったものを1回だけ処理する") { st =>
+  withStores("リマインダー: 時刻になったものを1回だけ処理する") { st =>
     for {
       a <- user(st, "リマインド")
       _ <- st.schedule.createReminder(a.id, "会議の準備", None, Instant.now().minusSeconds(5))
@@ -261,7 +243,7 @@ class StoreSpec extends CatsEffectSuite {
     } yield ()
   }
 
-  withDb("変更履歴: 参加しているチャンネルの変更だけを返す") { st =>
+  withStores("変更履歴: 参加しているチャンネルの変更だけを返す") { st =>
     for {
       a <- user(st, "変更 A")
       b <- user(st, "変更 B")
@@ -275,7 +257,7 @@ class StoreSpec extends CatsEffectSuite {
     } yield ()
   }
 
-  withDb("変更履歴: 小さい番号の変更が後からコミットされても、すき間（gaps）から読み直して返す") { st =>
+  withStores("変更履歴: 小さい番号の変更が後からコミットされても、すき間（gaps）から読み直して返す") { st =>
     for {
       a <- user(st, "すき間 A")
       c <- st.channels.create(uniq("すき間"), ChannelKind.Private, "", "", a.id, Nil).map(_.toOption.get)
@@ -314,7 +296,7 @@ class StoreSpec extends CatsEffectSuite {
     } yield ()
   }
 
-  withDb("本文に埋め込んだ画像はメッセージに結び付け、添付の一覧には出さない") { st =>
+  withStores("本文に埋め込んだ画像はメッセージに結び付け、添付の一覧には出さない") { st =>
     for {
       a <- user(st, "画像 の人")
       c <- st.channels.create(uniq("画像"), ChannelKind.Public, "", "", a.id, Nil).map(_.toOption.get)
@@ -343,7 +325,7 @@ class StoreSpec extends CatsEffectSuite {
     } yield ()
   }
 
-  withDb("ボイスチャンネル: 入る・移る・状態・取り決め・外れる・一覧") { st =>
+  withStores("ボイスチャンネル: 入る・移る・状態・取り決め・外れる・一覧") { st =>
     val voice = new VoiceStore(xaFixture())
     for {
       a <- user(st, "ボイスA")

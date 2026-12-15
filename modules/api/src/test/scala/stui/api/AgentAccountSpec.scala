@@ -3,7 +3,6 @@ package stui.api
 import cats.effect.*
 import io.circe.Json
 import io.circe.syntax.*
-import munit.CatsEffectSuite
 import org.http4s.*
 import stui.core.*
 
@@ -19,7 +18,7 @@ class AgentAccountSpec extends ApiDbSuite {
     path.foldLeft(j.hcursor: io.circe.ACursor)(_.downField(_)).as[String].getOrElse("")
 
   test("管理者がエージェント専用アカウントを作り、キーで MCP・REST API を使う。取り消し・無効化で使えなくなる。ログインはできない") {
-    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
+    if dbCfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
     else {
       val e = new ApiTestEnv(xaFixture())
       val tag = UUID.randomUUID().toString.take(8)
@@ -184,7 +183,7 @@ class AgentAccountSpec extends ApiDbSuite {
   }
 
   test("チャンネルの通知: 既定はすべてのメッセージ. メンションだけにすると、メンションのない投稿は通知しない") {
-    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
+    if dbCfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
     else {
       val e = new ApiTestEnv(xaFixture())
       val tag = UUID.randomUUID().toString.take(8)

@@ -13,7 +13,7 @@ class ChannelKindSpec extends ApiDbSuite {
   private def field(j: Json, k: String): Option[Json] = j.hcursor.downField(k).focus
 
   test("チャンネルの管理者が公開チャンネルを非公開にすると、メンバー以外は見られなくなり、自動参加も外れる。公開には戻せない") {
-    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
+    if dbCfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
     else {
       val e = new ApiTestEnv(xaFixture())
       val tag = UUID.randomUUID().toString.take(8)

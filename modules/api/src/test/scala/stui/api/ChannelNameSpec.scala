@@ -14,7 +14,7 @@ class ChannelNameSpec extends ApiDbSuite {
   private def str(j: Json, k: String): Option[String] = field(j, k).flatMap(_.asString)
 
   test("非公開チャンネルは名前が重なってもよく、名前で探すと見られるものだけから選ぶ。公開チャンネルどうしの重なりは断る") {
-    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
+    if dbCfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
     else {
       val e = new ApiTestEnv(xaFixture())
       val tag = UUID.randomUUID().toString.take(8)

@@ -44,7 +44,7 @@ class OAuthAccountSpec extends ApiDbSuite {
   private val basic = Authorization(BasicCredentials("skea", secret))
 
   test("skea で連携を始めた人（login_hint）と、stui にログインしている人が違えば、許可の画面を出さない") {
-    if cfg.isEmpty then skip
+    if dbCfg.isEmpty then skip
     else {
       val e = new ApiTestEnv(xaFixture())
       val app = env(e)
@@ -64,7 +64,7 @@ class OAuthAccountSpec extends ApiDbSuite {
   }
 
   test("同じ人なら、許可の画面に名前を出し、トークンの応答と /oauth/whoami で持ち主の sub を返す") {
-    if cfg.isEmpty then skip
+    if dbCfg.isEmpty then skip
     else {
       val e = new ApiTestEnv(xaFixture())
       val app = env(e)

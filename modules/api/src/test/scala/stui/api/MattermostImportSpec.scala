@@ -5,7 +5,6 @@ import cats.syntax.all.*
 import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
-import munit.CatsEffectSuite
 import stui.core.*
 import stui.db.*
 import sbirds.storage.MemoryBlobStore
@@ -39,10 +38,10 @@ class MattermostImportSpec extends ApiDbSuite {
     sqls.toList.traverse_(s => Fragment.const(s).update.run.transact(xa))
 
   test("ユーザー・チャンネル・DM・投稿・スレッド・メンション・リアクション・添付・絵文字を取り込み、やり直しても二重に作らない") {
-    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
+    if dbCfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
     else {
       val xa = xaFixture()
-      val c = cfg.get
+      val c = dbCfg.get
       val schema = s"mm_${UUID.randomUUID().toString.take(8)}"
       val r = UUID.randomUUID().toString.take(6)
       def id(s: String) = s"$s$r"

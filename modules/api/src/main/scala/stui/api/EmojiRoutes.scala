@@ -35,10 +35,9 @@ final class EmojiRoutes(emoji: EmojiStore,
           err(ErrorCode.EmojiNameInvalid)
         case (Some(store), Some(name)) =>
           withUpload(req, 512L * 1024)(up =>
-            if !Images.types.contains(up.contentType) then err(ErrorCode.ImageTypeUnsupported)
-            else {
+            uploadedImage(up, ErrorCode.ImageTypeUnsupported) { ct =>
               val key = s"emoji/$name-${UUID.randomUUID()}"
-              store.put(key, up.path, up.contentType) *> emoji.create(name, key, up.contentType, s.user.id).flatMap {
+              store.put(key, up.path, ct) *> emoji.create(name, key, ct, s.user.id).flatMap {
                 case true => Created(CustomEmojiDto(name, CustomEmoji.url(name), Some(s.user.name)))
                 case false => store.delete(key).handleError(_ => ()) *>
                     err(ErrorCode.EmojiNameTaken, s"「:$name:」はすでにあります")

@@ -42,7 +42,7 @@ class IdpRevokeSpec extends ApiDbSuite {
     } yield (cookie, uid, key, oauth, s"dev:IdP-$tag")
 
   test("revoked でセッションが消え、APIキー・連携のトークン・MCP も断る. restored で戻り、ログインでも戻る") {
-    if cfg.isEmpty then skip
+    if dbCfg.isEmpty then skip
     else {
       val e = new ApiTestEnv(xaFixture())
       val h = new IdpUserEvents(e.users)
@@ -106,7 +106,7 @@ class IdpRevokeSpec extends ApiDbSuite {
   }
 
   test("IdP で止めた人は、ユーザー・参加させる人・メンションの候補に出ない（戻すと出る. メンバーの一覧には残る）") {
-    if cfg.isEmpty then skip
+    if dbCfg.isEmpty then skip
     else {
       val e = new ApiTestEnv(xaFixture())
       val h = new IdpUserEvents(e.users)
@@ -141,7 +141,7 @@ class IdpRevokeSpec extends ApiDbSuite {
   }
 
   test("restored は管理者が付けた disabled を外さない") {
-    if cfg.isEmpty then skip
+    if dbCfg.isEmpty then skip
     else {
       val e = new ApiTestEnv(xaFixture())
       val h = new IdpUserEvents(e.users)
@@ -162,7 +162,7 @@ class IdpRevokeSpec extends ApiDbSuite {
   }
 
   test("/auth/user-events: 署名の合う知らせで止め・戻す. 偽の JWT は 401") {
-    if cfg.isEmpty then skip
+    if dbCfg.isEmpty then skip
     else {
       val e = new ApiTestEnv(xaFixture())
       val h = new IdpUserEvents(e.users)

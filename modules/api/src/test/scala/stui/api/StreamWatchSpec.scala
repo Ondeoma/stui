@@ -13,7 +13,7 @@ import scala.concurrent.duration.*
 class StreamWatchSpec extends ApiDbSuite {
 
   test("watch の公開チャンネルが非公開になると、メンバーでない人に変更が届かなくなる") {
-    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
+    if dbCfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
     else {
       val e = new ApiTestEnv(xaFixture())
       val tag = UUID.randomUUID().toString.take(8)

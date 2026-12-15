@@ -17,7 +17,7 @@ class LimitsSpec extends ApiDbSuite {
   private def code(j: Json): Option[String] = j.hcursor.get[String]("code").toOption
 
   test("ユーザーの検索（q あり）は、ログインした人ごとに 1 分の回数を数え、超えたら 429") {
-    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
+    if dbCfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
     else {
       val e = new ApiTestEnv(xaFixture(), limits = Limits(userSearchPerMinute = 2))
       val tag = UUID.randomUUID().toString.take(8)
@@ -38,7 +38,7 @@ class LimitsSpec extends ApiDbSuite {
   }
 
   test("投稿していない添付は、利用者ごとの数と合計の大きさを超えると 413 になり、投稿した分は数えない") {
-    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
+    if dbCfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
     else {
       val blobs = new MemoryBlobStore
       val e = new ApiTestEnv(xaFixture(), limits = Limits(pendingFiles = 2, pendingBytes = 100), blobs = Some(blobs))
