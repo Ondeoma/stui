@@ -66,6 +66,14 @@ object Api extends sbirds.web.ApiBase {
   /** 画面を見ているかを知らせる（閉じるときにも呼ぶ）. */
   def viewing(v: Boolean): Unit = keepalive("/api/me/viewing", ViewingReq(v).asJson)
 
+  // ---------------------------------------------------------------- オンライン・入力中
+
+  def presence(): Future[PresenceDto] = get[PresenceDto]("/api/presence")
+  def presenceActive(active: Boolean): Unit = keepalive("/api/me/presence", PresenceReq(active).asJson)
+  def typing(channel: UUID, root: Option[UUID]): Unit = {
+    postUnit(s"/api/channels/$channel/typing", TypingReq(root).asJson); ()
+  }
+
   /** 結果を待たずに送る（keepalive: ページが消えても送り終える）. */
   private def keepalive(path: String, body: Json): Unit = {
     val i = init(dom.HttpMethod.POST, Some(body.noSpaces))

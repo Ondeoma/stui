@@ -182,6 +182,7 @@ object Store {
             since = c.latest
             eventSeq += 1
             events := ((eventSeq, c.events))
+            Presence.onEvents(c.events)
             if (c.events.exists(e => e.kind != EventKind.ReactionChanged && e.kind != EventKind.VoiceChanged))
               reloadChannels()
             if (c.events.exists(_.kind == EventKind.VoiceChanged)) Voice.reload()
@@ -287,7 +288,10 @@ object Store {
     es.addEventListener("change", (_: dom.MessageEvent) => soon())
     es.addEventListener("notify", (_: dom.MessageEvent) => soon())
     // つなぎ直したときは取りこぼしを確かめる
-    es.addEventListener("open", (_: dom.Event) => { soon(); Voice.reload() })
+    es.addEventListener("open", (_: dom.Event) => { soon(); Voice.reload(); Presence.load() })
+    // オンラインの人の変化・ほかの人の入力中（中身ごと届く）
+    es.addEventListener("presence", (e: dom.MessageEvent) => Presence.onPresence(e.data.toString))
+    es.addEventListener("typing", (e: dom.MessageEvent) => Presence.onTyping(e.data.toString))
     // ボイスチャンネルの接続の取り決め（中身ごと届く）
     es.addEventListener("voice-signal", (e: dom.MessageEvent) => Voice.onSignal(e.data.toString))
     stream = Some(es)

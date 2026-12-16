@@ -72,6 +72,8 @@ stui はチームのためのコミュニケーションツールです（チャ
 - `attachment(id, channel_id, message_id, s3_key, file_name, size, content_type, sha256, inline)` … 投稿の前にアップロードし、投稿で結び付ける（1日たっても投稿されなければ消す）。
   `inline` は本文に埋め込んだ画像（添付の一覧には出さない）
 - `message_draft(user_id, channel_id, root_id, body)` … 入力中の下書き（チャンネル＋スレッドごと）
+- `user_presence(user_id, seen_at, active)` … オンラインの印（SSE でつないでいる間、ノードが延ばす）と、画面の操作の有無（離席）
+- `typing_signal(user_id, channel_id, root_id, at)` … 入力中の印（チャンネル＋スレッドごと。入力している間、画面が延ばす）
 - `chat_event(id bigserial, channel_id, kind, message_id, root_id, actor_id, user_id, at)` … 画面の同期（14日で消す）
 - `reminder(user_id, text, message_id, remind_at, fired_at, done_at)`
 - `scheduled_message(channel_id, author_id, root_id, body, frequency, run_date, run_time, weekday, monthday, timezone, next_run, enabled, last_error)`
@@ -121,6 +123,18 @@ stui はチームのためのコミュニケーションツールです（チャ
   そこで `/api/changes` は、次の読み位置（`latest`）と一緒に、まだ見えない番号（`gaps`）を返す。画面は `gaps` を30秒の間
   次の要求で送り返し（`?since=…&gaps=1,2,3`）、後からコミットされた変更も受け取る。サーバーの配信（`/api/stream`）も同じく読み直す。
 - SSE がつながらないときは10秒ごと、つながっている間も念のため60秒ごとに確かめる。タブが非表示のあいだは止め、表示に戻ったときに確かめる。
+
+### 5.0 オンラインと入力中
+
+- **オンライン**: 画面の SSE の接続でサーバーが自動で決める。各ノードは、自分につないでいる人の `user_presence.seen_at` を
+  20秒ごとに延ばし、60秒延びなければオフラインとする（ノードどうしは DB の表で揃う）。画面は10分操作が無ければ
+  `POST /api/me/presence {active:false}` で離席を知らせ、操作したら戻す。各ノードは10秒ごとにオンラインの人を読み、
+  変わったら全員に `presence`（`{online, away}`）を送る。画面はつないだときに `GET /api/presence` で読む。
+  ボット・無効の人は出さない。印は DM の一覧（1対1）とメンバーの一覧のアバターに付ける（緑 = オンライン、黄の輪 = 離席）。
+- **入力中**: 入力欄で打っている間、画面が3秒ごとに `POST /api/channels/{id}/typing {rootId?}` を送る（投稿できるチャンネルだけ。
+  ログインした画面だけで、API キーでは付けない）。各ノードは0.5秒ごとに最近8秒の印を読み、時刻が進んだものを、
+  そのチャンネルを見ている本人以外へ `typing`（`{channelId, rootId, userId, userName}`）で送る。画面は6秒届かなければ消し、
+  その人のメッセージが届いたときもすぐ消す。スレッドの入力中はスレッドの欄にだけ出る。古い印は10分ごとに消す。
 
 ## 5.1 ボイスチャンネル（WebRTC）
 

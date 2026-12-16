@@ -16,6 +16,7 @@ object Main {
     ScalactiveConfig.defaultTitle = Some("stui")
     AppNames.init("stui")
     Store.startSync()
+    Presence.start()
     Theme.apply()
     // skorimako のブラウザの観測（設定があるときだけ）、PWA（ホーム画面に追加・オフラインで開く・プッシュ通知）
     Observe.start()

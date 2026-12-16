@@ -34,8 +34,9 @@ def mounted(s: State, props: Props): Unit =
 
 def unmounted(s: State, props: Props): Unit = flush(s, props)
 
-/** 入力が止まって 1.5 秒後に下書きを保存する. */
+/** 入力が止まって 1.5 秒後に下書きを保存する. 打っている間は、ほかの人に入力中を知らせる（空になったら知らせない）. */
 def changed(s: State, props: Props, body: Json): Unit = {
+  if (!s.editor.v.forall(_.isEmpty())) Presence.typed(props.channelId, props.rootId)
   s.pending.v.foreach(dom.window.clearTimeout)
   s.last := Some(body)
   s.pending := Some(dom.window.setTimeout(() => flush(s, props), 1500))
@@ -73,6 +74,7 @@ def send(s: State, props: Props): Unit = s.editor.v.foreach { ed =>
     Toasts.report(s.act.run(Api.postMessage(props.channelId,
       PostMessageReq(body, props.rootId, Option.when(s.also.v)(true), Option.when(s.files.v.nonEmpty)(s.files.v.map(_.id)))))) { m =>
       reset(s)
+      Presence.sent(props.channelId, props.rootId)
       props.onSent(m)
       Store.changed()
     }
@@ -121,11 +123,13 @@ def boxClass(s: State) = s.tb.mapC(t => if (t) "box" else "box no-tb")
 def hint = Keys.enterSends.mapC(_ => Keys.sendHint)
 def isThread(props: Props): Boolean = props.rootId.isDefined
 def sendClass(s: State) = s.act.busy.mapC(b => if (b) "primary send busy" else "primary send")
+def typingNow(props: Props) = Presence.typingLabel(props.channelId, props.rootId)
 def channelLabel(props: Props): String = Store.channel(props.channelId).map(c => if (ChannelKind.isDm(c.kind)) "DM" else "#" + c.name).getOrElse("チャンネル")
 </script>
 
 <template>
   <div class="composer">
+    <div class="typing" aria-live="polite">{{ typingNow(props) }}</div>
     <div v-for="d in s.draft.mapC(_.toList)" :class="boxClass(s)">
       <RichEditor :placeholder="props.placeholder" :content="d" :channelId="Some(props.channelId)" :enterSubmit="true"
         :upload="Some(upload(s, props))" :onArrowUp="Some(props.onEditLast)"
@@ -157,7 +161,11 @@ def channelLabel(props: Props): String = Store.channel(props.channelId).map(c =>
 </template>
 
 <style scoped>
-.composer { padding: 0 1rem .9rem; flex: none; }
+.composer { padding: 0 1rem .9rem; flex: none; position: relative; }
+/* 入力中の人. 入力欄の上の端に重ねる（出たり消えたりしても入力欄やメッセージの一覧を動かさない） */
+.typing { position: absolute; left: 1.4rem; right: 1.4rem; top: -1.05rem; height: 1rem; font-size: .72rem; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.typing:empty { display: none; }
 .box { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
 .box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-weak); }
 .files { display: flex; flex-wrap: wrap; gap: .35rem; padding: .3rem .6rem; }

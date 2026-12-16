@@ -139,7 +139,7 @@ def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
 
 <style scoped>
 .shell { display: flex; height: 100vh; height: 100dvh; overflow: hidden; }
-.side { width: 260px; flex: none; background: var(--side-bg); color: var(--side-fg); display: flex; flex-direction: column; min-height: 0; }
+.side { --pdot-ring: var(--side-bg); width: 260px; flex: none; background: var(--side-bg); color: var(--side-fg); display: flex; flex-direction: column; min-height: 0; }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 .content { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .top { height: var(--header); flex: none; display: flex; align-items: center; gap: .6rem; padding: 0 .9rem; background: var(--bg);

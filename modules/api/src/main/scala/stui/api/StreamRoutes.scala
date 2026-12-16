@@ -10,7 +10,7 @@ import io.circe.syntax.*
 import org.http4s.*
 import stui.core.*
 import stui.db.*
-import stui.shared.EventKind
+import stui.shared.{EventKind, TypingDto}
 
 import java.util.UUID
 import scala.concurrent.duration.*
@@ -31,6 +31,14 @@ enum FeedItem {
   case Signal(
     userId: UUID,
     data: String)
+
+  /** オンラインの人が変わった（全員に送る. data は PresenceDto の JSON）。 */
+  case Presence(
+    data: String)
+
+  /** 入力中（チャンネルの顔ぶれを接続の側で見て、本人以外へ送る）。 */
+  case Typing(
+    typing: TypingDto)
 }
 
 final class StreamRoutes(feed: EventFeed,
@@ -83,6 +91,15 @@ final class StreamRoutes(feed: EventFeed,
                       )
                     case FeedItem.Notified(u) => IO.pure(Option.when(u == s.user.id)(sse("notify", Json.obj())))
                     case FeedItem.Signal(u, data) => IO.pure(Option.when(u == s.user.id)(signal(data)))
+                    case FeedItem.Presence(data) =>
+                      IO.pure(Some(ServerSentEvent(data = Some(data), eventType = Some("presence"))))
+                    case FeedItem.Typing(t) =>
+                      (member.get, watchable.get).mapN((ms, w) =>
+                        Option.when(t.userId != s.user.id &&
+                          (ms.contains(t.channelId) || (w && watch.contains(t.channelId))))(
+                          sse("typing", t.asJson)
+                        )
+                      )
                   }
                   val recent = Stream.evalSeq(voice.recentSignals(15, Some(s.user.id)).handleError(_ => Nil))
                     .map(r => signal(VoiceSignals.json(r)))

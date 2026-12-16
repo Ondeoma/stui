@@ -374,7 +374,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
       <div class="pbody">
         <button v-if="memberNotDm(s)" class="small add-m" @click='openSettings(s, "members")'>＋ メンバーを追加</button>
         <div v-for="m in s.members" :key="m.user.id" class="member" @click="openMember(m.user)">
-          <Avatar :user="Some(person(m.user))" :size="28" /><span class="grow">{{ m.user.name }}</span>
+          <UserAvatar :user="Some(m.user)" :size="28" /><span class="grow">{{ m.user.name }}</span>
           <span v-if="m.user.bot" class="muted small">APP</span>
           <span v-if='m.role == "admin"' class="muted small">管理者</span>
         </div>

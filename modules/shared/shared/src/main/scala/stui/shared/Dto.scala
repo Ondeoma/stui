@@ -955,6 +955,19 @@ object BadgeMode {
 /** 画面を見ているか（見えていて手前にある）. 見ている間は30秒ごとに送る. */
 final case class ViewingReq(viewing: Boolean) derives Encoder.AsObject, Decoder
 
+/** オンラインの人（away = しばらく画面を操作していない）. SSE の presence でも同じ形で届く. */
+final case class PresenceDto(online: List[UUID], away: List[UUID]) derives Encoder.AsObject, Decoder
+
+/** 画面の操作の有無（しばらく操作が無ければ false）. */
+final case class PresenceReq(active: Boolean) derives Encoder.AsObject, Decoder
+
+/** 入力中を知らせる（rootId はスレッド）. */
+final case class TypingReq(rootId: Option[UUID]) derives Encoder.AsObject, Decoder
+
+/** 入力中の知らせ（SSE の typing）. */
+final case class TypingDto(channelId: UUID, rootId: Option[UUID], userId: UUID, userName: String)
+  derives Encoder.AsObject, Decoder
+
 object WorkHours {
 
   /** 既定: 使わない（いつでも送る）. 使い始めたときの曜日は月〜金の 9:00〜18:00. */

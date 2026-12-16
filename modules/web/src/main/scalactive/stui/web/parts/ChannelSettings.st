@@ -214,7 +214,7 @@ def baseUrl: String = org.scalajs.dom.window.location.origin
       <UserPicker placeholder="追加する人を探す" :search="UserSearch.search" :delay="150" :onPick="p => UserSearch(p).foreach(addMember(s, props, _))" />
       <div class="members">
         <div v-for="m in s.members" :key="m.user.id" class="member">
-          <Avatar :user="Some(person(m.user))" :size="26" /><span class="grow">{{ m.user.name }}</span>
+          <UserAvatar :user="Some(m.user)" :size="26" /><span class="grow">{{ m.user.name }}</span>
           <span v-if='m.role == "admin"' class="muted small">管理者</span>
           <button v-if="canManage(props) && !m.user.bot" class="small ghost" @click="setRole(s, props, m)">{{ if (m.role == "admin") "管理者を外す" else "管理者にする" }}</button>
           <button v-if="canManage(props)" class="small ghost" @click="removeMember(s, props, m)">外す</button>
@@ -224,7 +224,7 @@ def baseUrl: String = org.scalajs.dom.window.location.origin
       <input type="text" class="cand-filter" placeholder="名前で絞り込む" v-model="s.filter">
       <div class="members">
         <div v-for="u in nonMembers(s)" :key="u.id" class="member">
-          <Avatar :user="Some(person(u))" :size="26" /><span class="grow">{{ u.name }}</span>
+          <UserAvatar :user="Some(u)" :size="26" /><span class="grow">{{ u.name }}</span>
           <button class="small" :disabled="isAdding(s, u)" @click="addMember(s, props, u)">{{ addLabel(s, u) }}</button>
         </div>
         <div v-if="nonMembers(s).mapC(_.isEmpty)" class="muted small">追加できる人はいません。</div>

@@ -143,4 +143,5 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case VoiceCleanupFailed extends ErrorCode("STUI-9113", 500, "ボイスチャンネルの接続の片付けに失敗しました")
   case DeferredPushFailed extends ErrorCode("STUI-9114", 500, "営業時間外に溜めたプッシュ通知の送信に失敗しました")
   case VoiceSignalFeedFailed extends ErrorCode("STUI-9115", 500, "ボイスチャンネルの接続の情報の配信に失敗しました")
+  case PresenceFeedFailed extends ErrorCode("STUI-9116", 500, "オンライン・入力中の印の配信に失敗しました")
 }

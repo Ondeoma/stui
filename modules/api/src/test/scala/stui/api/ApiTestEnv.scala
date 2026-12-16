@@ -39,6 +39,7 @@ final class ApiTestEnv(xa: doobie.Transactor[IO],
   val channels = new ChannelStore(xa)
   val messages = new MessageStore(xa)
   val activity = new ActivityStore(xa)
+  val presence = new PresenceStore(xa)
   val sess = new SessionAuth(users, api)
   val access = new ChannelAccess(channels, messages)
   val chat = new ChatService(
@@ -78,7 +79,8 @@ final class ApiTestEnv(xa: doobie.Transactor[IO],
         access
       ).routes <+>
       new MessageRoutes(messages, channels, activity, chat, blobs, sess, access, api).routes <+>
-      new NotificationRoutes(activity, sess, access).routes
+      new NotificationRoutes(activity, sess, access).routes <+>
+      new PresenceRoutes(presence, sess, access).routes
   val app: HttpApp[IO] = (rest <+> new McpRoutes(rest, sess, api.publicUrl).routes).orNotFound
 
   /** 呼ぶ。cookie はセッション、key は APIキー。 */

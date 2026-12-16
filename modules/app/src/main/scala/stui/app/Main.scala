@@ -81,6 +81,7 @@ object Main extends IOApp.Simple {
         pushStore = new sbirds.push.PushStore(xa, Some(box))
         push <- Resource.eval(sbirds.push.PushService.create(pushStore, http, cfg.api.publicUrl, "stui"))
         workHours = new WorkHoursStore(xa)
+        presence = new PresenceStore(xa)
         notifier = new NotifyService(activity, cfg.api, cfg.mailDelaySeconds, Some(push), Some(workHours))
         chat = new ChatService(channels, messages, users, access, notifier, hooks, activity, cfg.api)
         webhooks = new WebhookService(hooks, users, channels, chat, hookHttp, cfg.api)
@@ -108,6 +109,7 @@ object Main extends IOApp.Simple {
           sched.scheduledLoop,
           feed.loop,
           feed.signalLoop(voiceStore),
+          feed.presenceLoop(presence),
           voice.loop,
           purgeLoop(users, activity, messages, blobs, lock),
           // 平文の署名の鍵を暗号化して移し、前の形式・前の鍵の暗号文を書き直す（起動のときに 1 回. 1 ノードだけ）
@@ -125,6 +127,7 @@ object Main extends IOApp.Simple {
             new EmojiRoutes(emojis, blobs, sess, access).routes <+>
             new AdminRoutes(users, channels, activity, sess, access).routes <+>
             new WorkHoursRoutes(workHours, sess, access).routes <+>
+            new PresenceRoutes(presence, sess, access).routes <+>
             new AgentRoutes(users, channels, chat, activity, sess, access).routes <+>
             new ChannelRoutes(channels, messages, users, activity, chat, voice, sess, access).routes <+>
             new MessageRoutes(messages, channels, activity, chat, blobs, sess, access, cfg.api).routes <+>
