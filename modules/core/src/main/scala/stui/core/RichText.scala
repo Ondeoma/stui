@@ -32,92 +32,15 @@ object RichText {
     )
   }
 
-  /** Markdown 風の簡単な入力（API・MCP 向け）。見出し(#)・箇条書き(-, *)・番号付き(1.)・引用(>)・コード(```)だけ解釈する。 */
   /** Markdown として読む長さの上限（Webhook・連携サービスから大きすぎる本文が来ても、処理に時間をかけない）。 */
   val MaxMarkdown = 100000
 
-  def fromMarkdown(md: String): Json = {
-    val lines = md.take(MaxMarkdown).replace("\r\n", "\n").split("\n", -1).toList
-    val blocks = List.newBuilder[Json]
-    def text(s: String): List[Json] = inlines(s)
-    def para(s: String) = Json.obj("type" -> Json.fromString("paragraph"), "content" -> Json.fromValues(text(s)))
-    def item(s: String) = Json.obj("type" -> Json.fromString("listItem"), "content" -> Json.arr(para(s)))
-    var rest = lines
-    while rest.nonEmpty do {
-      val l = rest.head
-      if l.trim.startsWith("```") then {
-        val lang = l.trim.drop(3).trim
-        val (code, after) = rest.tail.span(x => !x.trim.startsWith("```"))
-        blocks += Json.obj(
-          "type" -> Json.fromString("codeBlock"),
-          "attrs" -> Json.obj("language" -> (if lang.isEmpty then Json.Null else Json.fromString(lang))),
-          "content" ->
-            (if code.isEmpty then Json.arr()
-             else Json.arr(Json.obj("type" -> Json.fromString("text"), "text" -> Json.fromString(code.mkString("\n")))))
-        )
-        rest = after.drop(1)
-      } else if l.matches("^#{1,6} .*") then {
-        val level = l.takeWhile(_ == '#').length
-        blocks += Json.obj(
-          "type" -> Json.fromString("heading"),
-          "attrs" -> Json.obj("level" -> Json.fromInt(level)),
-          "content" -> Json.fromValues(text(l.drop(level).trim))
-        )
-        rest = rest.tail
-      } else if l.matches("^\\s*[-*] \\[[ xX]\\] .*") then {
-        val (items, after) = rest.span(_.matches("^\\s*[-*] \\[[ xX]\\] .*"))
-        blocks += Json.obj(
-          "type" -> Json.fromString("taskList"),
-          "content" -> Json.fromValues(items.map { x =>
-            val t = x.trim.drop(2)
-            Json.obj(
-              "type" -> Json.fromString("taskItem"),
-              "attrs" -> Json.obj("checked" -> Json.fromBoolean(t(1) != ' ')),
-              "content" -> Json.arr(para(t.drop(3).trim))
-            )
-          })
-        )
-        rest = after
-      } else if l.matches("^\\s*[-*] .*") then {
-        val (items, after) = rest.span(_.matches("^\\s*[-*] .*"))
-        blocks += Json.obj(
-          "type" -> Json.fromString("bulletList"),
-          "content" -> Json.fromValues(items.map(x => item(x.trim.drop(2))))
-        )
-        rest = after
-      } else if l.matches("^\\s*\\d+\\. .*") then {
-        val (items, after) = rest.span(_.matches("^\\s*\\d+\\. .*"))
-        blocks += Json.obj(
-          "type" -> Json.fromString("orderedList"),
-          "content" -> Json.fromValues(items.map(x => item(x.trim.dropWhile(_ != ' ').trim)))
-        )
-        rest = after
-      } else if l.startsWith(">") then {
-        val (qs, after) = rest.span(_.startsWith(">"))
-        blocks += Json.obj(
-          "type" -> Json.fromString("blockquote"),
-          "content" -> Json.arr(para(qs.map(_.drop(1).trim).mkString(" ")))
-        )
-        rest = after
-      } else if l.trim.isEmpty then rest = rest.tail
-      else {
-        val (ps, after) = rest.span(x =>
-          x.trim.nonEmpty && !x.startsWith("#") && !x.trim.startsWith("```") && !x.matches("^\\s*([-*]|\\d+\\.) .*") &&
-            !x.startsWith(">")
-        )
-        blocks += Json.obj(
-          "type" -> Json.fromString("paragraph"),
-          "content" -> Json.fromValues(
-            ps.zipWithIndex.flatMap((x, i) =>
-              text(x) ++ (if i < ps.size - 1 then List(Json.obj("type" -> Json.fromString("hardBreak"))) else Nil)
-            )
-          )
-        )
-        rest = after
-      }
-    }
-    Json.obj("type" -> Json.fromString("doc"), "content" -> Json.fromValues(blocks.result()))
-  }
+  /**
+   * Markdown（API・MCP・Webhook などで受け取る本文）を本文の JSON にする。ブロック（表・区切り線・入れ子のリストなど）は
+   * sbirds-lib の MarkdownParse で読み、行内は Slack の <URL|文字> も読む inlines で読む。
+   */
+  def fromMarkdown(md: String): Json =
+    sbirds.shared.MarkdownParse.doc(md.take(MaxMarkdown), inline = s => inlines(s).toVector)
 
   /**
    * **太字**・*斜体*・~~取り消し~~・`コード`・[文字](URL)・<URL|文字>（Slack の書き方）・URL だけ解釈する。
