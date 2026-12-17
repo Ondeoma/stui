@@ -146,6 +146,17 @@ final class UserStore(xa: Transactor[IO]) extends SessionTxStore(xa) {
   def withGroups(userId: UUID): IO[Option[(User, List[Group])]] =
     tx(activeC(userId).flatMap(_.traverse(u => groupsOf(u.id).map(u -> _))))
 
+  /**
+   * IdP の sub の、使える利用者（無効・IdP で停止中は除く）。MCP の OAuth のトークンの持ち主を引く。
+   * ボット・エージェント専用アカウント（sub が bot: で始まる・is_bot）は、ログインできない人なので除く。
+   */
+  def usableIdBySub(sub: String): IO[Option[UUID]] =
+    if AgentAccounts.reservedSub(sub) then IO.pure(None)
+    else
+      tx(
+        (fr"select u.id from app_user u where u.sub = $sub and not u.is_bot and" ++ UserStore.usable).query[UUID].option
+      )
+
   /** 一覧（管理画面・メンションの候補）。q で名前を絞る。 */
   def list(q: Option[String],
            includeDisabled: Boolean,
