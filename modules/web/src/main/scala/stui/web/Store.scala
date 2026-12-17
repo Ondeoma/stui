@@ -126,10 +126,12 @@ object Store {
   }
 
   /** メンションの候補（チャンネルのメンバー. IdP で止めた人は除く）. */
-  def members(channelId: UUID): Future[List[UserBrief]] =
-    memberCache.get(channelId) match {
+  /** q を渡すと、名前かメールアドレスで絞った人（覚えておかない）. */
+  def members(channelId: UUID, q: String = ""): Future[List[UserBrief]] =
+    memberCache.get(channelId).filter(_ => q.isEmpty) match {
       case Some(a) => Future.successful(a)
-      case None => Api.members(channelId).map(_.filterNot(_.idpRevoked).map(_.user).filterNot(_.bot)).map { a =>
+      case None if q.nonEmpty => Api.members(channelId, Some(q)).map(mentionable)
+      case None => Api.members(channelId).map(mentionable).map { a =>
           memberCache = memberCache.updated(channelId, a); a
         }
     }
@@ -139,6 +141,10 @@ object Store {
       case Some(a) => Future.successful(a)
       case None => Api.mentionGroups(channelId).map { a => groupCache = groupCache.updated(channelId, a); a }
     }
+
+  /** メンションできるメンバー（IdP で止めた人・ボットを除く）. */
+  private def mentionable(ms: List[ChannelMemberDto]): List[UserBrief] =
+    ms.filterNot(_.idpRevoked).map(_.user).filterNot(_.bot)
 
   def forgetMembers(channelId: UUID): Unit = memberCache -= channelId
 

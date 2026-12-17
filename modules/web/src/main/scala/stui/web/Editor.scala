@@ -246,15 +246,17 @@ object Editor {
 
     // 候補の一覧・メニューの項目は、エディタを作り終えてから選ばれる
     var ed: EditorJs = null
-    // メンションの候補: 人と、まとめて届くグループ（「グループ・3人」のように出す）
-    val mentions: js.Function1[String, js.Promise[js.Array[js.Object]]] = (q: String) => {
+    // メンションの候補: 人と、まとめて届くグループ（「グループ・3人」のように出す）.
+    // 人は、打った文字で名前かメールアドレスを部分一致で絞る（メールアドレスは画面に渡さず、サーバーで絞る）
+    val mentions: js.Function1[String, js.Promise[js.Array[js.Object]]] = (q0: String) => {
+      val q = q0.trim
       val ql = q.toLowerCase
-      val people = channelId.fold(Api.users(q))(Store.members)
+      val people = channelId.fold(Api.users(q))(Store.members(_, q))
       val groups =
         channelId.fold(Future.successful(List.empty[MentionGroupDto]))(c => Store.mentionGroups(c).recover(_ => Nil))
       people.zip(groups).map {
         (us, gs) =>
-          (us.filter(u => ql.isEmpty || u.name.toLowerCase.contains(ql)).map(u =>
+          (us.map(u =>
             js.Dynamic.literal(id = u.id.toString, label = u.name)
           ) ++
             gs.filter(g => ql.isEmpty || g.name.toLowerCase.contains(ql)).map(g =>

@@ -317,4 +317,43 @@ class SecuritySpec extends ApiDbSuite {
       } yield ()
     }
   }
+
+  test("メンションの候補: チャンネルのメンバーを、名前かメールアドレスの一部で絞れる（メールアドレスは返さない）") {
+    if dbCfg.isEmpty then skip
+    else {
+      val e = new ApiTestEnv(xaFixture())
+      val tag = UUID.randomUUID().toString.take(8)
+      import e.call
+      import Method.*
+      def ids(r: (Status, Json)) =
+        r._2.asArray.toList.flatten.flatMap(_.hcursor.downField("user").get[UUID]("id").toOption)
+      for {
+        la <- e.login(s"作る人-$tag", admin = false)
+        lb <- e.login(s"山田-$tag", admin = false)
+        lc <- e.login(s"外の人-$tag", admin = false)
+        (a, aId) = la
+        (_, bId) = lb
+        (_, cId) = lc
+        _ <-
+          sql"update app_user set email = ${s"taro.$tag@example.com"} where id = $bId".update.run.transact(xaFixture())
+        _ <- sql"update app_user set email = ${s"hanako.$tag@example.com"} where id = $cId".update.run.transact(
+          xaFixture()
+        )
+        ch <- channel(e, a, s"mention-$tag", "private")
+        _ <- call(POST, s"/api/channels/$ch/members", Some(Json.obj("userIds" -> List(bId).asJson)), cookie = Some(a))
+        all <- call(GET, s"/api/channels/$ch/members", cookie = Some(a))
+        _ = assertEquals(ids(all).toSet, Set(aId, bId))
+        byMail <- call(GET, s"/api/channels/$ch/members?q=TARO.$tag", cookie = Some(a))
+        _ = assertEquals(ids(byMail), List(bId))
+        _ = assert(!byMail._2.noSpaces.contains("example.com"), "メールアドレスは返さない")
+        _ <- call(GET, s"/api/channels/$ch/members?q=hanako.$tag", cookie = Some(a)).map(r =>
+          assertEquals(ids(r), Nil, "メンバーでない人は、メールアドレスが合っても出さない")
+        )
+        _ <- call(GET, s"/api/channels/$ch/members?q=%25", cookie = Some(a)).map(r => assertEquals(ids(r), Nil))
+        _ <- call(GET, s"/api/users?q=hanako.$tag", cookie = Some(a)).map(r =>
+          assertEquals(r._2.asArray.toList.flatten.flatMap(_.hcursor.get[UUID]("id").toOption), List(cId))
+        )
+      } yield ()
+    }
+  }
 }

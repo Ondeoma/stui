@@ -344,10 +344,14 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
   )
 
   /** メンバーの一覧（無効な人は除く. IdP で止めた人は印を付けて残す. 画面はメンションの候補からだけ外す）。 */
-  def members(channelId: UUID): IO[List[ChannelMemberDto]] = tx(
-    sql"""select u.id, u.name, u.avatar_url, u.is_bot, cm.role, cm.joined_at, u.idp_revoked_at is not null
+  /** q を渡すと、名前かメールアドレスに q を含む人だけ（メンションの候補. メールアドレスは返さない）. */
+  def members(channelId: UUID, q: Option[String] = None): IO[List[ChannelMemberDto]] = tx(
+    (fr"""select u.id, u.name, u.avatar_url, u.is_bot, cm.role, cm.joined_at, u.idp_revoked_at is not null
           from channel_member cm join app_user u on u.id = cm.user_id
-          where cm.channel_id = $channelId and not u.disabled order by cm.role, u.name"""
+          where cm.channel_id = $channelId and not u.disabled""" ++
+      q.map(_.trim).filter(_.nonEmpty).fold(Fragment.empty)(s =>
+        fr"and (u.name ilike ${Sql.like(s)} or coalesce(u.email, '') ilike ${Sql.like(s)})"
+      ) ++ fr"order by cm.role, u.name")
       .query[(UserBrief, String, Instant, Boolean)].map(ChannelMemberDto.apply).to[List]
   )
 

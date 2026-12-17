@@ -133,7 +133,7 @@ final class ChannelRoutes(channels: ChannelStore,
     authed(req)(s => respond(chat.removeMember(s, id, s.user.id))(_ => NoContent()))
 
   private def getChannelMembers(req: Request[IO], id: UUID): IO[Response[IO]] =
-    withChannel(req, id, Need.Read)((_, _) => channels.members(id).flatMap(Ok(_)))
+    withChannel(req, id, Need.Read)((_, _) => channels.members(id, param(req, "q")).flatMap(Ok(_)))
 
   private def postChannelMembers(req: Request[IO], id: UUID): IO[Response[IO]] =
     authed(req)(s =>

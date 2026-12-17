@@ -38,7 +38,8 @@ object Api extends sbirds.web.ApiBase {
     patch[ChannelDto](s"/api/channels/$id", r.asJson.dropNullValues)
   def join(id: UUID): Future[ChannelDto] = post[ChannelDto](s"/api/channels/$id/join")
   def leave(id: UUID): Future[Unit] = postUnit(s"/api/channels/$id/leave")
-  def members(id: UUID): Future[List[ChannelMemberDto]] = get[List[ChannelMemberDto]](s"/api/channels/$id/members")
+  def members(id: UUID, q: Option[String] = None): Future[List[ChannelMemberDto]] =
+    get[List[ChannelMemberDto]](s"/api/channels/$id/members" + query("q" -> q))
   def addMembers(id: UUID, users: List[UUID]): Future[Unit] =
     postUnit(s"/api/channels/$id/members", AddMembersReq(users).asJson)
   def prefs(id: UUID, r: MemberPrefReq): Future[ChannelDto] =
