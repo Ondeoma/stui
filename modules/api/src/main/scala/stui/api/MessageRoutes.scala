@@ -51,6 +51,7 @@ final class MessageRoutes(messages: MessageStore,
     case req @ POST -> Root / "api" / "messages" / UuidVar(id) / "thread-read" => postMessageThreadRead(req, id)
     case req @ POST -> Root / "api" / "messages" / "batch" => postMessagesBatch(req)
     case req @ POST -> Root / "api" / "messages" / "lookup" => postMessagesLookup(req)
+    case req @ GET -> Root / "api" / "home" => getHome(req)
     case req @ GET -> Root / "api" / "threads" => getThreads(req)
     case req @ GET -> Root / "api" / "threads" / "unread" => getThreadsUnread(req)
     case req @ GET -> Root / "api" / "saved" / "count" => getSavedCount(req)
@@ -244,6 +245,16 @@ final class MessageRoutes(messages: MessageStore,
       messages.followedThreads(s.user.id, intParam(req, "limit", 50, 200)).flatMap(ts =>
         Ok(ts.map((root, c, unread, last) => ThreadSummaryDto(root, c, unread, last)))
       )
+    )
+
+  private def getHome(req: Request[IO]): IO[Response[IO]] =
+    authed(req)(s =>
+      messages.home(
+        s.user.id,
+        intParam(req, "limit", 50, 200),
+        param(req, "unread").contains("true"),
+        param(req, "threads").contains("true")
+      ).flatMap(Ok(_))
     )
 
   private def getThreadsUnread(req: Request[IO]): IO[Response[IO]] =

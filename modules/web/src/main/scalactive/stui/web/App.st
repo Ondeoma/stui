@@ -22,7 +22,7 @@ val routes: PathPatternRoutes = List(
   ("/c/:id/t/:root", r => ChannelView(channelId = UUID.fromString(r.pathname.groups("id")), threadRoot = Some(UUID.fromString(r.pathname.groups("root"))))),
   ("/m/:id", r => PermalinkView(messageId = UUID.fromString(r.pathname.groups("id")))),
   ("/threads", _ => ThreadsView()),
-  ("/activity", _ => NotificationView()),
+  ("/activity", _ => HomeView()), // 前のアクティビティ（ホームのメンションの絞り込みで開く）
   ("/saved", _ => SavedView()),
   ("/reminders", _ => RemindersView()),
   ("/drafts", _ => DraftsView()),
@@ -110,7 +110,7 @@ def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
         </form>
         <button v-if="inVoice" class="ghost icon voice-ind" title="つながっているボイスチャンネルを開く" @click="openVoice()">🔊</button>
         <button class="ghost icon help" :title='"ショートカット・書式の一覧（" + Keys.label("Ctrl+/") + "）"' @click='openHelp("keys")'>？</button>
-        <RouterLink to="/activity" class="icon bell">
+        <RouterLink to="/" class="icon bell">
           🔔<span v-if="hasUnread" class="dot">{{ unreadLabel }}</span>
         </RouterLink>
         <AppSwitcher />
@@ -126,6 +126,7 @@ def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
           </div>
         </div>
       </header>
+      <TabBar />
       <NotifyPrompt v-if="loggedIn" :prefs="Prefs" />
       <main class="content">
         <RouterComponent v-if="s.ready" :routes="routes" />

@@ -9,8 +9,11 @@ import java.util.UUID
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 
-// チャンネル・DM の画面: ヘッダー（名前・トピック・ブックマーク・ピン留め・メンバー・会議）、メッセージの一覧、入力欄、右のスレッド・詳細
-case class Props(channelId: UUID, threadRoot: Option[UUID] = None)
+// チャンネル・DM の画面: ヘッダー（名前・トピック・ブックマーク・ピン留め・メンバー・会議）、メッセージの一覧、入力欄、右のスレッド・詳細.
+// embedded: ホームの右側に開いたもの（URL・画面の題は変えず、ヘッダーに「全画面で開く」「閉じる」を出す. スレッドなどは会話に重ねて出す）.
+// target: 開いたときに見せるメッセージ（embedded のとき. そうでなければ URL の ?m=）.
+case class Props(channelId: UUID, threadRoot: Option[UUID] = None, embedded: Boolean = false, onClose: Unit => Unit = _ => (),
+                 target: Option[UUID] = None)
 
 /** 一覧の1行（表示に使う値をまとめて持つ. 値が変わった行だけ描き直される）. */
 case class Row(m: MessageDto, compact: Boolean, editing: Boolean, hl: Boolean, day: Option[String], newLine: Boolean, canPost: Boolean,
@@ -46,8 +49,8 @@ def initState() = State()
 def mounted(s: State, props: Props): Unit = {
   Store.view(Some(props.channelId))
   s.layout.foreach(PaneWidth(_))
-  Prefs.set("last", props.channelId.toString)
-  val target = Router.queryParam("m").v.flatMap(v => scala.util.Try(UUID.fromString(v)).toOption)
+  val target =
+    if (props.embedded) props.target else Router.queryParam("m").v.flatMap(v => scala.util.Try(UUID.fromString(v)).toOption)
   s.readUpTo := Store.channel(props.channelId).map(_.lastReadSeq).getOrElse(Long.MaxValue)
   s.thread := props.threadRoot
   if (props.threadRoot.isDefined) { s.pane := "thread"; s.threadHighlight := target }
@@ -73,14 +76,15 @@ def mounted(s: State, props: Props): Unit = {
 
 def unmounted(s: State, props: Props): Unit = {
   s.readTimer.v.foreach(dom.window.clearTimeout)
-  Store.view(None)
+  // ホームで別の会話に切り替えたときは、先に次のチャンネルが表示中になっていることがある
+  if (Store.viewingId.contains(props.channelId)) Store.view(None)
 }
 
 def loadChannel(s: State, props: Props): Unit =
   Api.channel(props.channelId).onComplete {
     case scala.util.Success(c) =>
       s.channel := Some(c)
-      pageTitle(Store.title(c))
+      if (!props.embedded) pageTitle(Store.title(c))
       Store.view(Some(props.channelId))
   s.layout.foreach(PaneWidth(_))
     case scala.util.Failure(e) => s.error := e.getMessage
@@ -103,8 +107,13 @@ def loadLatest(s: State, props: Props): Unit =
     case scala.util.Failure(e) => s.loading := false; s.error := e.getMessage
   }
 
-def scrollBottom(s: State): Unit =
-  dom.window.setTimeout(() => s.scroller.foreach(el => el.scrollTop = el.scrollHeight.toDouble), 30)
+/** 一番下へ送る. 描いた後にリンクの名前・画像などで高さが伸びるので、一番下にいる間は少し後にも送り直す. */
+def scrollBottom(s: State): Unit = {
+  s.atBottom := true
+  List(30, 400, 1200).foreach(ms =>
+    dom.window.setTimeout(() => if (ms == 30 || s.atBottom.v) s.scroller.foreach(el => el.scrollTop = el.scrollHeight.toDouble), ms)
+  )
+}
 
 /** 一覧の上の端で、古いメッセージを読む（表示の位置を保つ）. */
 def onScroll(s: State, props: Props): Unit = s.scroller.foreach { el =>
@@ -192,13 +201,13 @@ def openThread(s: State, props: Props, m: MessageDto): Unit = {
   s.thread := Some(root)
   s.threadHighlight := None
   s.pane := "thread"
-  dom.window.history.replaceState(null, "", Paths.thread(props.channelId, root))
+  if (!props.embedded) dom.window.history.replaceState(null, "", Paths.thread(props.channelId, root))
 }
 
 def closePane(s: State, props: Props): Unit = {
   s.pane := ""
   s.thread := None
-  dom.window.history.replaceState(null, "", s"/c/${props.channelId}")
+  if (!props.embedded) dom.window.history.replaceState(null, "", Paths.channel(props.channelId))
 }
 
 def togglePane(s: State, props: Props, p: String): Unit =
@@ -287,7 +296,9 @@ def isDm(s: State) = s.channel.mapC(_.exists(c => ChannelKind.isDm(c.kind)))
 def favIcon(s: State) = s.channel.mapC(c => if (c.exists(_.favorite)) "★" else "☆")
 def placeholder(s: State) = s.channel.mapC(_.map(c => s"${if (ChannelKind.isDm(c.kind)) Store.title(c) + " さん" else "#" + c.name} へのメッセージ（@でメンション、#でチャンネル、/でメニュー）").getOrElse(""))
 def archived(s: State) = s.channel.mapC(_.exists(_.archived))
-def paneClass(s: State) = s.pane.mapC(p => if (p.isEmpty) "layout" else "layout with-pane")
+def paneClass(s: State, props: Props) =
+  s.pane.mapC(p => (if (p.isEmpty) "layout" else "layout with-pane") + (if (props.embedded) " embedded" else ""))
+def expand(props: Props): Unit = Router.go(Paths.channel(props.channelId))
 def tabCls(s: State, p: String) = s.pane.mapC(x => if (x == p) "ghost hb active" else "ghost hb")
 def resizer(s: State, ev: dom.Event): Unit = s.layout.foreach(PaneWidth.drag(_, ev))
 def resetPane(s: State): Unit = s.layout.foreach(PaneWidth.reset)
@@ -295,7 +306,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
 </script>
 
 <template>
-  <div :class="paneClass(s)" ref="s.layout">
+  <div :class="paneClass(s, props)" ref="s.layout">
     <section class="chan">
       <header class="chead">
         <div class="ctitle">
@@ -307,6 +318,8 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
           <button :class='tabCls(s, "members")' title="メンバー" @click='togglePane(s, props, "members")'>👤 {{ memberCount(s) }}</button>
           <button :class='tabCls(s, "pins")' title="ピン留め" @click='togglePane(s, props, "pins")'>📌</button>
           <button class="ghost hb gear" title="チャンネルの設定" @click='openSettings(s, "general")'>⚙</button>
+          <button v-if="props.embedded" class="ghost hb" title="全画面で開く" @click="expand(props)">⤢</button>
+          <button v-if="props.embedded" class="ghost hb" title="閉じる" @click="props.onClose(())">✕</button>
         </div>
       </header>
       <div v-if="showBookmarks(s)" class="bookmarks">
@@ -432,6 +445,12 @@ h1 { font-size: 1.05rem; margin: 0; white-space: nowrap; overflow: hidden; text-
 .member { display: flex; align-items: center; gap: .6rem; padding: .4rem 1rem; cursor: pointer; }
 .member:hover { background: var(--hover); }
 .add-m { margin: .3rem 1rem .6rem; }
+/* ホームの右側: スレッド・ピン留め・メンバーは会話に重ねて出す（幅が足りないため） */
+.embedded.with-pane .chan { display: none; }
+.embedded .pane { width: 100%; max-width: none; border-left: none; }
+.embedded .resizer { display: none; }
+.embedded .topic { display: none; }
+.embedded h1 { max-width: none; }
 @media (max-width: 900px) {
   .with-pane .chan { display: none; }
   .pane { width: 100%; max-width: none; border-left: none; }

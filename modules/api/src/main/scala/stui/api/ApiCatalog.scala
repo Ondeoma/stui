@@ -15,9 +15,9 @@ object ApiCatalog {
     Endpoint(
       "GET",
       "/api/me/ui-prefs",
-      "画面の個人設定 {enterSends: Enter で送るか（false なら Enter で改行し Ctrl+Enter で送る）, badgeMode: 未読の数え方（bell・bell_unread・mentions・off）}"
+      "画面の個人設定 {enterSends: Enter で送るか（false なら Enter で改行し Ctrl+Enter で送る）, badgeMode: 未読の数え方（bell・bell_unread・mentions・off）, tabs: タブ機能を使うか}"
     ),
-    Endpoint("PUT", "/api/me/ui-prefs", "画面の個人設定を変える {enterSends?, badgeMode?}（入れた項目だけ変える）"),
+    Endpoint("PUT", "/api/me/ui-prefs", "画面の個人設定を変える {enterSends?, badgeMode?, tabs?}（入れた項目だけ変える）"),
     Endpoint("POST", "/api/me/viewing", "画面を見ているかを知らせる {viewing}（見ている間は30秒ごと）"),
     Endpoint("GET", "/api/presence", "オンラインの人 {online, away}（away はしばらく画面を操作していない人. SSE の presence でも届く）"),
     Endpoint("POST", "/api/me/presence", "画面の操作の有無を知らせる {active}（ログインした画面だけ）"),
@@ -77,6 +77,7 @@ object ApiCatalog {
     Endpoint("POST", "/api/messages/{messageId}/follow", "スレッドをフォロー（DELETE でやめる）"),
     Endpoint("POST", "/api/messages/batch", "メッセージをまとめて読む {ids}"),
     Endpoint("POST", "/api/messages/lookup", "メッセージの概要をまとめて読む {ids}（連携サービス向け）"),
+    Endpoint("GET", "/api/home", "ホームの一覧（チャンネル・DM・フォロー中のスレッドの最近の動き. unread=true で未読だけ、threads=true でスレッドだけ）"),
     Endpoint("GET", "/api/threads", "フォロー中のスレッド（未読の数つき）"),
     Endpoint("GET", "/api/saved", "保存したメッセージ"),
     Endpoint("GET", "/api/saved/count", "保存したメッセージの件数"),

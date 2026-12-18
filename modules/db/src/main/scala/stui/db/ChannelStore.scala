@@ -95,8 +95,8 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
     fr"""select c.id, c.name, c.kind, c.topic, c.purpose, c.archived, c.auto_join,
            (select count(*) from channel_member x join app_user xu on xu.id = x.user_id where x.channel_id = c.id and not xu.is_bot)::int,
            c.created_at, c.last_message_at, cm.user_id is not null, cm.role, cm.favorite, cm.muted, cm.notify,
-           coalesce((select count(*) from (select 1 from message m where m.channel_id = c.id and m.seq > cm.last_read_seq and m.deleted_at is null
-              and (m.root_id is null or m.also_channel) and m.kind <> 'system' and m.author_id is distinct from $uid limit 100) u), 0)::int,
+           """ ++ ChannelStore.unreadCount(uid) ++
+      fr""",
            coalesce((select count(*) from notification n where n.user_id = $uid and n.channel_id = c.id and n.read_at is null
               and n.kind in ('mention', 'dm')), 0)::int,
            cm.last_read_seq, c.voice
@@ -432,4 +432,9 @@ object ChannelStore {
    */
   def visibleTo(viewer: UUID): Fragment =
     fr"(c.kind = 'public' or exists(select 1 from channel_member cm where cm.channel_id = c.id and cm.user_id = $viewer))"
+
+  /** viewer の未読の数（人のメッセージだけ。100件まで数える）。チャンネルの別名は c、メンバーの行は cm。 */
+  def unreadCount(viewer: UUID): Fragment =
+    fr"""coalesce((select count(*) from (select 1 from message m where m.channel_id = c.id and m.seq > cm.last_read_seq and m.deleted_at is null
+            and (m.root_id is null or m.also_channel) and m.kind <> 'system' and m.author_id is distinct from $viewer limit 100) u), 0)::int"""
 }

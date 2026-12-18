@@ -165,6 +165,10 @@ def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
         </div>
         <span class="muted small">{{ Keys.badgeMode.mapC(BadgeMode.describe) }}</span>
       </div>
+      <div class="field"><span>タブ機能</span>
+        <label class="check"><input type="checkbox" :checked="Keys.tabs.v" @change="Keys.setTabs(Dom.checked(event))"> 画面の上部にタブの列を出し、チャンネル・DM・スレッドをタブで開いておく</label>
+        <span class="muted small">プッシュ通知やメールなどのリンクから開いた会話や、サイドバーを {{ Keys.mod }}+クリックしたチャンネルは新しいタブで開きます。開いているタブはこの端末に記憶します。プッシュ通知を押したときに今の画面へタブを足すには、通知の開き方を「開いている画面で切り替える」にしてください。</span>
+      </div>
     </section>
 
     <section class="panel">

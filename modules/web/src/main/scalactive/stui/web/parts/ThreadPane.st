@@ -7,9 +7,9 @@ import java.util.UUID
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 
-// スレッド（親のメッセージと返信、返信の入力欄、フォロー）. 右の欄に出す.
+// スレッド（親のメッセージと返信、返信の入力欄、フォロー）. 右の欄に出す. expand ならヘッダーに「全画面で開く」を出す（ホーム）.
 case class Props(rootId: UUID, channelId: UUID, highlight: Option[UUID] = None, canPost: Boolean = true, canManage: Boolean = false,
-                 onClose: Unit => Unit = _ => ())
+                 onClose: Unit => Unit = _ => (), expand: Boolean = false)
 
 case class TRow(m: MessageDto, editing: Boolean, hl: Boolean)
 
@@ -85,6 +85,7 @@ def channelName(props: Props): String = Store.channel(props.channelId).map(c => 
   <div class="phead">
     <div class="grow"><b>スレッド</b> <span class="muted small">{{ channelName(props) }}</span></div>
     <button class="ghost small" @click="toggleFollow(s, props)">{{ followLabel(s) }}</button>
+    <button v-if="props.expand" class="ghost" title="全画面で開く" @click="Router.go(Paths.thread(props.channelId, props.rootId))">⤢</button>
     <button class="ghost" title="閉じる" @click="props.onClose(())">✕</button>
   </div>
   <div class="tbody" ref="s.scroller">

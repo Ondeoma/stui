@@ -116,6 +116,47 @@ class StoreSpec extends sbirds.testkit.DbSuite("stui") {
     } yield ()
   }
 
+  withStores("ホーム: チャンネルの最後の投稿とフォロー中のスレッドを新しい順に. 未読だけ・スレッドだけで絞る") { st =>
+    for {
+      a <- user(st, "ホーム A")
+      b <- user(st, "ホーム B")
+      c1 <- st.channels.create(uniq("ホーム1"), ChannelKind.Public, "", "", a.id, List(b.id)).map(_.toOption.get)
+      c2 <- st.channels.create(uniq("ホーム2"), ChannelKind.Public, "", "", a.id, List(b.id)).map(_.toOption.get)
+      _ <- post(st, c1.id, a.id, "一つ目")
+      _ <- post(st, c1.id, a.id, "二つ目")
+      m3 <- post(st, c1.id, b.id, "三つ目")
+      root <- post(st, c2.id, a.id, "親")
+      _ <- post(st, c2.id, b.id, "返信", Some(root.id))
+      all <- st.messages.home(a.id, 50, unreadOnly = false, threadsOnly = false)
+      mine = all.filter(i => i.channel.id == c1.id || i.channel.id == c2.id)
+      // スレッドの返信がいちばん新しい. チャンネルの投稿は 2 件まで（古い順）
+      _ = assertEquals(
+        mine.map(i => (i.channel.id, i.root.map(_.id))),
+        List((c2.id, Some(root.id)), (c2.id, None), (c1.id, None))
+      )
+      _ = assertEquals(mine.head.messages.map(m => RichText.toPlain(m.body)), List("返信"))
+      _ = assertEquals(mine.head.unread, 1)
+      _ = assertEquals(mine(2).messages.map(m => RichText.toPlain(m.body)), List("二つ目", "三つ目"))
+      _ = assertEquals(mine(2).unread, 1)
+      _ = assertEquals(mine(1).unread, 0) // 自分の投稿は未読にしない
+      unread <- st.messages.home(a.id, 50, unreadOnly = true, threadsOnly = false)
+      _ = assertEquals(
+        unread.filter(i => i.channel.id == c1.id || i.channel.id == c2.id).map(_.root.map(_.id)),
+        List(Some(root.id), None)
+      )
+      _ <- st.channels.markRead(c1.id, a.id, m3.seq)
+      unread2 <- st.messages.home(a.id, 50, unreadOnly = true, threadsOnly = false)
+      _ = assert(!unread2.exists(_.channel.id == c1.id))
+      threads <- st.messages.home(a.id, 50, unreadOnly = false, threadsOnly = true)
+      _ = assert(threads.forall(_.root.isDefined))
+      _ = assert(threads.exists(_.root.exists(_.id == root.id)))
+      // 参加していないチャンネルは出さない
+      other <- user(st, "ホーム 別")
+      no <- st.messages.home(other.id, 50, unreadOnly = false, threadsOnly = false)
+      _ = assert(!no.exists(i => i.channel.id == c1.id || i.channel.id == c2.id))
+    } yield ()
+  }
+
   withStores("リアクション・ピン留め・保存") { st =>
     for {
       a <- user(st, "リアクション")

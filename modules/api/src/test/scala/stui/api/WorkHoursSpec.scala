@@ -202,6 +202,11 @@ class WorkHoursSpec extends ApiDbSuite {
         _ <- hours.setUiPrefs(a, UiPrefsReq(badgeMode = Some(BadgeMode.Mentions)))
         p2 <- hours.uiPrefs(a)
         _ = assertEquals(p2, UiPrefsDto(false, BadgeMode.Mentions))
+        // タブ機能: 既定は使わない. 入れた本人だけ変わり、ほかの項目は変わらない
+        _ = assert(!p2.tabs)
+        _ <- hours.setUiPrefs(a, UiPrefsReq(tabs = Some(true)))
+        p3 <- hours.uiPrefs(a)
+        _ = assertEquals(p3, UiPrefsDto(false, BadgeMode.Mentions, tabs = true))
         pb <- hours.uiPrefs(b)
         _ = assertEquals(pb, UiPrefsDto(true, BadgeMode.Bell))
         // プッシュ通知に添える数: メンションと DM だけ（チャンネルの新着 1 件は数えない）

@@ -244,7 +244,7 @@ object Store {
           no.onclick = (
             () => {
               dom.window.focus()
-              n.channel.foreach(c => Router.go(Paths.message(c.id, n.messageId, n.rootId)))
+              n.channel.foreach(c => Tabs.openNew(Paths.message(c.id, n.messageId, n.rootId)))
             }): js.Function0[Unit]
         }
       )

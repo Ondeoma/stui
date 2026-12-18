@@ -347,6 +347,17 @@ final case class ThreadDto(root: MessageDto, replies: List[MessageDto], followin
 final case class ThreadSummaryDto(root: MessageDto, channel: ChannelBrief, unread: Int, lastReplies: List[MessageDto])
   derives Encoder.AsObject, Decoder
 
+/**
+ * ホームの一覧の1件（新しい順）. root があればフォロー中のスレッドで messages は最後の返信、
+ * なければチャンネル・DM で messages は最後の投稿（どちらも古い順に 2 件まで）. unread は未読の数. at は最後の動きの日時.
+ */
+final case class HomeItemDto(channel: ChannelBrief,
+                             root: Option[MessageDto],
+                             messages: List[MessageDto],
+                             unread: Int,
+                             at: Timestamp)
+  derives Encoder.AsObject, Decoder
+
 final case class MessageIdsReq(ids: List[UUID]) derives Encoder.AsObject, Decoder
 
 /** 保存したメッセージ・ピン留め・メンションの一覧の1件（どのチャンネルか付き）. */
@@ -883,12 +894,17 @@ final case class WorkHoursDto(enabled: Boolean, days: List[WorkDayDto]) derives 
 /** プッシュ通知の設定. whileViewing が false なら、画面を見ている間は（どの端末にも）プッシュ通知を送らない. */
 final case class PushPrefsDto(whileViewing: Boolean) derives Encoder.AsObject, Decoder
 
-/** 画面の個人設定（どの端末でも同じ）. enterSends が false なら、入力欄の Enter は改行で、Ctrl（Cmd）+Enter で送る. */
-final case class UiPrefsDto(enterSends: Boolean, badgeMode: String = BadgeMode.Default) derives Encoder.AsObject,
-    Decoder
+/**
+ * 画面の個人設定（どの端末でも同じ）. enterSends が false なら、入力欄の Enter は改行で、Ctrl（Cmd）+Enter で送る.
+ * tabs が true なら、画面の上部にタブの列を出し、チャンネル・DM・スレッドをタブで開いておける（TabList）.
+ */
+final case class UiPrefsDto(enterSends: Boolean, badgeMode: String = BadgeMode.Default, tabs: Boolean = false)
+  derives Encoder.AsObject, Decoder
 
 /** 画面の個人設定を変える（入れた項目だけ変える）. */
-final case class UiPrefsReq(enterSends: Option[Boolean] = None, badgeMode: Option[String] = None)
+final case class UiPrefsReq(enterSends: Option[Boolean] = None,
+                            badgeMode: Option[String] = None,
+                            tabs: Option[Boolean] = None)
   derives Encoder.AsObject, Decoder
 
 /** タブの題名・タブのアイコン・アプリのアイコンに出す未読の数え方（個人設定）. プッシュ通知で付ける印も同じ数え方にする. */

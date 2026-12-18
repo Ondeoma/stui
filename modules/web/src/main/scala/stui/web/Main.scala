@@ -20,6 +20,8 @@ object Main {
     Theme.apply()
     // skorimako のブラウザの観測（設定があるときだけ）、PWA（ホーム画面に追加・オフラインで開く・プッシュ通知）
     Observe.start()
+    // タブ機能（使う人だけ）: 通知・リンクから開いたら新しいタブで開く
+    Tabs.install()
     Pwa.register()
     App()(using dom.document.body, AddMethod.appendS(IdSelector("app"))).init()
   }

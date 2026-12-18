@@ -144,6 +144,9 @@ object Api extends sbirds.web.ApiBase {
     get[NotificationListDto]("/api/notifications" +
       query("kinds" -> Some(kinds.mkString(",")), "unread" -> Option.when(unread)("true"), "limit" -> Some("100")))
   def unread(): Future[UnreadDto] = get[UnreadDto]("/api/notifications/unread")
+  def home(unread: Boolean, threads: Boolean): Future[List[HomeItemDto]] =
+    get[List[HomeItemDto]]("/api/home" +
+      query("unread" -> Option.when(unread)("true"), "threads" -> Option.when(threads)("true")))
   def threads(): Future[List[ThreadSummaryDto]] = get[List[ThreadSummaryDto]]("/api/threads")
   def unreadThreads(): Future[Int] = get[Json]("/api/threads/unread").map(_.hcursor.get[Int]("count").getOrElse(0))
   def savedCount(): Future[Int] = get[Json]("/api/saved/count").map(_.hcursor.get[Int]("count").getOrElse(0))

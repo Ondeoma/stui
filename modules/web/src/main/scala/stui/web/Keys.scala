@@ -9,7 +9,7 @@ import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 
 /**
- * キー操作の表記と、Enter で送るかの設定.
+ * キー操作の表記と、画面の個人設定（Enter で送るか・未読の数え方・タブ機能）.
  * Mac（iPhone・iPad を含む）では Ctrl を Cmd、Alt を Option と書く（判定できないときは Ctrl のまま）.
  */
 object Keys {
@@ -46,8 +46,25 @@ object Keys {
     badgeMode := m; Prefs.set("badgeMode", m); Store.updateTitle()
   }
 
+  /** タブ機能を使うか（画面の上部にタブの列を出す. Tabs）. */
+  val tabs: RV[Boolean] = RV(Prefs.get("tabs", "0") == "1")
+
+  private def keepTabs(on: Boolean): Unit = { tabs := on; Prefs.set("tabs", if (on) "1" else "0") }
+
   /** サーバーから読む（ログインした後）. */
-  def load(): Unit = Api.get[UiPrefsDto]("/api/me/ui-prefs").foreach { p => keep(p.enterSends); keepBadge(p.badgeMode) }
+  def load(): Unit = Api.get[UiPrefsDto]("/api/me/ui-prefs").foreach { p =>
+    keep(p.enterSends); keepBadge(p.badgeMode); keepTabs(p.tabs)
+  }
+
+  /** タブ機能を使うかを変えて、サーバーに保存する. */
+  def setTabs(on: Boolean): Unit = {
+    val before = tabs.v
+    keepTabs(on)
+    Api.put[UiPrefsDto]("/api/me/ui-prefs", UiPrefsReq(tabs = Some(on)).asJson).failed.foreach { e =>
+      keepTabs(before)
+      Toasts.error(e)
+    }
+  }
 
   /** 変えて、サーバーに保存する（保存できなければ元に戻す）. */
   def setEnterSends(on: Boolean): Unit = {

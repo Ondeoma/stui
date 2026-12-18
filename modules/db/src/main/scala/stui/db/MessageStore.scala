@@ -209,7 +209,15 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
   )
 
   /** フォローしているスレッド（新しい返信の順）と、未読の数・最新の返信（2件）。問い合わせは3回にまとめる。 */
-  def followedThreads(viewer: UUID, limit: Int): IO[List[(MessageDto, ChannelBrief, Int, List[MessageDto])]] = tx(
+  def followedThreads(viewer: UUID,
+                      limit: Int,
+                      unreadOnly: Boolean = false): IO[List[(MessageDto, ChannelBrief, Int, List[MessageDto])]] =
+    tx(followedThreadsC(viewer, limit, unreadOnly))
+
+  private def followedThreadsC(
+    viewer: UUID,
+    limit: Int,
+    unreadOnly: Boolean): ConnectionIO[List[(MessageDto, ChannelBrief, Int, List[MessageDto])]] =
     for {
       roots <-
       (fr"select" ++ cols ++
@@ -220,8 +228,9 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
                  from thread_follow f join message m on m.id = f.root_id
                  join channel c on c.id = m.channel_id
                  join channel_member cm on cm.channel_id = c.id and cm.user_id = $viewer
-                 where f.user_id = $viewer and f.following and m.reply_count > 0
-                 order by m.last_reply_at desc nulls last limit $limit""").query[(
+                 where f.user_id = $viewer and f.following and m.reply_count > 0""" ++
+        (if unreadOnly then fr"and" ++ unreadReply(viewer) else Fragment.empty) ++
+        fr"""order by m.last_reply_at desc nulls last limit $limit""").query[(
         MessageRow,
         String,
         String,
@@ -239,14 +248,50 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
     } yield roots.zip(vs).map { case ((m, n, k, unread, ids), v) =>
       (v, ChannelBrief(m.channelId, n, k), unread, ids.reverse.flatMap(lv.get))
     }
-  )
+
+  /** フォロー中のスレッド（別名 f）に、viewer の未読の返信があるか。 */
+  private def unreadReply(viewer: UUID): Fragment =
+    fr"""exists(select 1 from message r where r.root_id = f.root_id and r.seq > f.last_read_seq
+          and r.deleted_at is null and r.author_id is distinct from $viewer)"""
 
   /** 未読の返信があるフォロー中のスレッドの数。 */
   def unreadThreads(viewer: UUID): IO[Int] = tx(
-    sql"""select count(*) from thread_follow f join message m on m.id = f.root_id
+    (sql"""select count(*) from thread_follow f join message m on m.id = f.root_id
           join channel_member cm on cm.channel_id = m.channel_id and cm.user_id = $viewer
-          where f.user_id = $viewer and f.following and exists(select 1 from message r where r.root_id = f.root_id and r.seq > f.last_read_seq
-            and r.deleted_at is null and r.author_id is distinct from $viewer)""".query[Int].unique
+          where f.user_id = $viewer and f.following and""" ++ unreadReply(viewer)).query[Int].unique
+  )
+
+  // ---------------------------------------------------------------- ホーム（チャンネル・DM・スレッドの最近の動き）
+
+  /**
+   * ホームの一覧: 参加しているチャンネル・DM（隠した DM は除く）の最後の投稿と、フォロー中のスレッドの最後の返信を、
+   * 動きの新しい順に limit 件。unreadOnly なら未読のあるものだけ、threadsOnly ならスレッドだけ。
+   */
+  def home(viewer: UUID, limit: Int, unreadOnly: Boolean, threadsOnly: Boolean): IO[List[HomeItemDto]] = tx(
+    for {
+      chans <- if threadsOnly then List.empty[(UUID, String, String, Int, Instant, List[UUID])].pure[ConnectionIO]
+      else
+        (fr"""select c.id, c.name, c.kind,""" ++ ChannelStore.unreadCount(viewer) ++ fr""" u, lm.at, lm.ids
+              from channel_member cm join channel c on c.id = cm.channel_id
+              cross join lateral (select max(x.created_at) at, array_agg(x.id order by x.seq) ids from (
+                select m.id, m.seq, m.created_at from message m where m.channel_id = c.id and m.deleted_at is null
+                  and (m.root_id is null or m.also_channel) order by m.seq desc limit 2) x) lm
+              where cm.user_id = $viewer and not (cm.hidden and c.kind in ('dm', 'group')) and lm.at is not null""" ++
+          (if unreadOnly then fr"and" ++ ChannelStore.unreadCount(viewer) ++ fr"> 0" else Fragment.empty) ++
+          fr"order by lm.at desc limit $limit").query[(UUID, String, String, Int, Instant, List[UUID])].to[List]
+      ids = chans.flatMap(_._6)
+      rows <- if ids.isEmpty then List.empty[MessageRow].pure[ConnectionIO]
+      else (fr"select" ++ cols ++ fr"from message m where m.id = any(${ids.toArray})").query[MessageRow].to[List]
+      byId <- views(rows, viewer).map(_.map(v => v.id -> v).toMap)
+      threads <- followedThreadsC(viewer, limit, unreadOnly)
+    } yield {
+      val cs =
+        chans.map((id, n, k, u, at, ms) => HomeItemDto(ChannelBrief(id, n, k), None, ms.flatMap(byId.get), u, at))
+      val ts = threads.map((root, c, u, last) =>
+        HomeItemDto(c, Some(root), last, u, root.lastReplyAt.getOrElse(root.createdAt))
+      )
+      (cs ++ ts).sortBy(x => -x.at.toEpochMilli).take(limit)
+    }
   )
 
   // ---------------------------------------------------------------- 投稿・編集・削除

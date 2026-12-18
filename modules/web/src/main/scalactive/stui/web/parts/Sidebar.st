@@ -6,7 +6,7 @@ import org.scalajs.dom
 import java.util.UUID
 import scala.scalajs.js
 
-// 左のサイドバー: スレッド・アクティビティ・保存・下書き、お気に入り、自分で作ったグループ、チャンネル、ボイスチャンネル（いる人つき）、DM. 下はつながっているボイス.
+// 左のサイドバー: ホーム・スレッド・保存・下書き、お気に入り、自分で作ったグループ、チャンネル、ボイスチャンネル（いる人つき）、DM. 下はつながっているボイス.
 // チャンネルはドラッグか「⋯」で、チャンネルの区分の中で並べ替え、自分で作ったグループに入れられる（並びはサーバーに覚える. Store.sidebar）.
 // グループに入れたチャンネルは、ほかの区分には出さない.
 case class State(showChannels: RV[Boolean] = RV(Prefs.get("side.channels", "1") == "1"),
@@ -168,10 +168,10 @@ def caret(r: RV[Boolean]) = r.mapC(o => if (o) "▾" else "▸")
     <a href="/" class="brand" @click.prevent='nav("/")'><img :src='AppNames.logo("/logo.svg").v' alt="" height="26" class="brand-logo"><span>{{ AppNames.self }}</span></a>
   </div>
   <nav class="scroll">
+    <a href="/" :class='navCls("/")' @click.prevent='nav("/")'><span class="ic">🏠</span><span class="name">ホーム</span>
+      <span v-if="Store.unread.mapC(_.mentions > 0)" class="badge">{{ Store.unread.mapC(_.mentions.toString) }}</span></a>
     <a href="/threads" :class='navCls("/threads")' @click.prevent='nav("/threads")'><span class="ic"><span class="ico ico-thread"></span></span><span class="name">スレッド</span>
       <span v-if="threads.mapC(_.nonEmpty)" class="badge soft">{{ threads }}</span></a>
-    <a href="/activity" :class='navCls("/activity")' @click.prevent='nav("/activity")'><span class="ic">🔔</span><span class="name">アクティビティ</span>
-      <span v-if="Store.unread.mapC(_.mentions > 0)" class="badge">{{ Store.unread.mapC(_.mentions.toString) }}</span></a>
     <a href="/saved" :class='navCls("/saved")' @click.prevent='nav("/saved")'><span class="ic">🔖</span><span class="name">保存済み</span>
       <span v-if="saved.mapC(_.nonEmpty)" class="badge soft">{{ saved }}</span></a>
     <a href="/drafts" :class='navCls("/drafts")' @click.prevent='nav("/drafts")'><span class="ic">✏️</span><span class="name">下書き</span></a>
