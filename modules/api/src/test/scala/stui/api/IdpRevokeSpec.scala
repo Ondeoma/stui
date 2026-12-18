@@ -85,7 +85,8 @@ class IdpRevokeSpec extends ApiDbSuite {
         rs <- e.channels.recipientsIO(ch)
         _ = assert(!rs.exists(_.userId == uid))
         // 管理画面の一覧で分かる
-        l <- e.users.list(None, includeDisabled = true)
+        // 試験の DB に利用者がたまると先頭 500 人に入らないので、名前（IdP-<tag>）で絞る
+        l <- e.users.list(Some(sub.stripPrefix("dev:")), includeDisabled = true)
         _ = assertEquals(l.find(_.id == uid).map(_.idpRevoked), Some(true))
         // 戻す: トークンは消していないので、そのまま使える
         _ <- h.restored(sub)

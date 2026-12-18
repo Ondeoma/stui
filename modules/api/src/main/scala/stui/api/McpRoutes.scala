@@ -8,7 +8,7 @@ import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import org.http4s.dsl.Http4sDsl
 import org.http4s.headers.Authorization
-import sbirds.mcp.{McpCaller, McpServer, McpTool}
+import sbirds.mcp.{McpCaller, McpContent, McpServer, McpTool}
 import sbirds.mcp.McpSchema.*
 import stui.core.*
 import stui.shared.*
@@ -86,7 +86,9 @@ final class McpRoutes(api: HttpRoutes[IO],
       "props"
     ).get[String]("username").toOption.orElse(c.downField("author").get[String]("name").toOption).getOrElse("（不明）")
     val replies = c.get[Int]("replyCount").getOrElse(0)
-    val files = c.downField("attachments").as[List[Json]].getOrElse(Nil).map(f => s(f, "fileName"))
+    // 添付は名前と ID（中身は get_attachment で読む）
+    val files =
+      c.downField("attachments").as[List[Json]].getOrElse(Nil).map(f => s"${s(f, "fileName")}（file_id=${s(f, "id")}）")
     val reacts = c.downField("reactions").as[List[Json]].getOrElse(Nil).map(r =>
       s"${s(r, "emoji")}${r.hcursor.downField("users").as[List[Json]].map(_.size).getOrElse(0)}"
     )
@@ -237,6 +239,20 @@ final class McpRoutes(api: HttpRoutes[IO],
           })
         )
     },
+    McpTool.contents[Caller](
+      "get_attachment",
+      "メッセージの添付ファイルや、本文に貼った画像の中身を読む。画像は見られる形で、文字のファイルは本文で、PDF などはファイルとして返す。" +
+        "大きな画像は縮める。id には、メッセージの「添付」の file_id か、本文の URL（/api/files/…）を渡す。",
+      schema(List("id"), "id" -> str("添付の file_id か、本文に書かれた URL"))
+    ) {
+      (call, a) =>
+        need(a, "id").flatMap(v => McpContent.uuidIn(v).toRight("添付の file_id か URL を指定してください")) match {
+          case Left(e) => IO.pure(Left(e))
+          case Right(id) =>
+            val uri = path("api", "files", id)
+            call.download(uri).map(_.map(f => McpContent.file(f, s"$base${uri.renderString}")))
+        }
+    },
     Tool("list_threads", "フォロー中のスレッド（未読の返信の数つき）。", schema(Nil), readOnly = true) {
       (call, _) =>
         call(Method.GET, path("api", "threads")).map(_.map(j =>
@@ -366,6 +382,7 @@ final class McpRoutes(api: HttpRoutes[IO],
     def instructions(s: AuthSession) =
       "stui（チームのチャット）のチャンネル・DM・スレッド・メッセージを読み書きするツールです。" +
         "list_channels で参加しているチャンネルを、read_channel でメッセージを、search_messages（絞り込み構文が使える）で過去の発言を探します。" +
+        "メッセージの添付や本文の画像の中身は get_attachment で読みます（URL をそのまま開いても、ログインが要るので読めません）。" +
         "専用のツールがない操作は list_api_endpoints で REST API を調べ、call_api で行えます。権限はこの APIキーの持ち主と同じです。"
   }
 }
