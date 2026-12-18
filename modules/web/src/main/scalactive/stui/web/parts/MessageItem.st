@@ -116,6 +116,12 @@ def cls(props: Props): String =
   List("msg", if (props.compact) "compact" else "", if (props.highlight) "hl" else "", if (props.m.pinned) "pinned" else "",
     if (isSystem(props)) "system" else "").filter(_.nonEmpty).mkString(" ")
 def edited(props: Props): Boolean = props.m.editedAt.isDefined
+/** スレッドを開く（タブ機能を使っていれば、Ctrl（Cmd）+クリックで新しいタブ）. */
+def openReplies(props: Props, e: dom.Event): Unit = {
+  val me = e.asInstanceOf[dom.MouseEvent]
+  if (Tabs.enabled && (me.ctrlKey || me.metaKey)) Tabs.openNew(Paths.thread(props.m.channelId, props.m.id))
+  else props.onReply(props.m)
+}
 def replyLabel(props: Props): String = s"${props.m.replyCount}件の返信"
 def lastReply(props: Props): String = props.m.lastReplyAt.map(t => "最終返信 " + Fmt.ago(t)).getOrElse("")
 def quick: List[String] = List("👍", "🙏", "👀", "🎉")
@@ -179,7 +185,7 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
               <img v-if="Emojis.image(r.emoji).isDefined" :src='Emojis.image(r.emoji).getOrElse("")' :alt="r.emoji" class="cemoji">
               <template v-else>{{ r.emoji }}</template> {{ r.users.size }}</button>
           </div>
-          <button v-if="props.m.replyCount > 0 && !props.inThread" class="replies" @click="props.onReply(props.m)">
+          <button v-if="props.m.replyCount > 0 && !props.inThread" class="replies" @click="openReplies(props, event)">
             <Avatar v-for="u in props.m.replyUsers.take(4)" :key="u.id" :user="Some(person(u))" :size="20" />
             <span class="rc">{{ replyLabel(props) }}</span><span class="muted small">{{ lastReply(props) }}</span>
           </button>

@@ -27,6 +27,9 @@ object Tabs {
 
   private var started = false
 
+  /** タブの列で押したタブ（次の移動で、場所から探さずにそのタブを選ぶ. 同じ場所のタブが 2 つあるとき用）. */
+  private var target: Option[Int] = None
+
   def enabled: Boolean = Keys.tabs.v && Store.me.v.isDefined
 
   /** 起動時に 1 回. */
@@ -80,8 +83,11 @@ object Tabs {
   private def arrive(path: String): Unit = if (started) {
     val before = list.v
     val prev = before.current
-    val l = before.visit(path, forceNew)
+    val l = target.filter(id => before.tabs.exists(_.id == id)).fold(before.visit(path, forceNew))(id =>
+      before.select(id).copy(tabs = before.tabs.map(x => if (x.id == id) x.copy(path = path) else x))
+    )
     forceNew = false
+    target = None
     set(l)
     if (l.current != prev && !path.contains("m="))
       l.active.flatMap(t => t.anchor.map(a => (a, t.offset))).foreach { case (a, o) => restore(a, o) }
@@ -130,8 +136,11 @@ object Tabs {
 
   // ---------------------------------------------------------------- タブの列から
 
-  /** タブに移る. */
-  def go(t: TabItem): Unit = if (t.id != list.v.current) Router.go(t.path)
+  /** タブに移る（今と同じ場所なら、移らずにタブだけ選ぶ）. */
+  def go(t: TabItem): Unit = if (t.id != list.v.current) {
+    if (t.path == here) { snapshot(here); set(list.v.select(t.id)) }
+    else { target = Some(t.id); Router.go(t.path) }
+  }
 
   /** 次に開く会話を新しいタブで開く（「＋」）. */
   def armNew(): Unit = {
@@ -140,14 +149,18 @@ object Tabs {
     Toasts.show("サイドバーなどから開いた会話を、新しいタブで開きます")
   }
 
-  /** 通知などから開く: 今のタブを置き換えず、新しいタブ（同じ会話のタブがあればそこ）で開く. タブ機能を使っていなければ、ふつうに移る. */
+  /**
+   * 通知などから開く: 今のタブを置き換えず、新しいタブ（同じ会話のタブがあればそこ. スレッドはスレッドごとのタブ）で開く.
+   * タブ機能を使っていなければ、ふつうに移る.
+   */
   def openNew(path: String): Unit = { forceNew = enabled; Router.go(path) }
 
   /** タブを閉じる（今のタブなら隣に移ってから）. */
   def close(id: Int): Unit = {
     val l = list.v
     if (l.tabs.length > 1) {
-      if (l.current == id) l.close(id).active.foreach(n => Router.go(n.path))
+      if (l.current == id)
+        l.close(id).active.foreach(n => if (n.path != here) { target = Some(n.id); Router.go(n.path) })
       set(list.v.close(id))
     }
   }
@@ -159,7 +172,7 @@ object Tabs {
     case Some(id) =>
       val name = scala.util.Try(UUID.fromString(id)).toOption.flatMap(Store.channel)
         .fold("チャンネル")(c => (if (c.voice) "🔊 " else Store.prefix(c.kind)) + Store.title(c))
-      if (TabList.isThread(t.path)) "🧵 " + name else name
+      if (t.root.isDefined) "🧵 " + name else name
     case None => TabList.label(t.path)
   }
 

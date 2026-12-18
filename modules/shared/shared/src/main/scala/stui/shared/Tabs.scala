@@ -6,13 +6,23 @@ import io.circe.{Decoder, Encoder}
  * タブ機能（個人設定 UiPrefsDto.tabs）の 1 つのタブ. id は開いた順の番号（並べ替えても変わらない）.
  * path は今の場所（/c/<チャンネル>・/c/<チャンネル>/t/<スレッド>・/activity など. クエリ付き）.
  * anchor・offset は切り替える前のスクロールの位置（一番上に見えていたメッセージの要素の id と、その上端の位置）. 一番下なら None.
+ * root はスレッドのタブ（そのスレッドだけのタブ. 通知・スレッドの一覧・「新しいタブで開く」から開いたもの）の親のメッセージ.
+ * root の無い会話のタブは、チャンネルのタブ（その中で開いたスレッドも同じタブ）.
  */
-final case class TabItem(id: Int, path: String, anchor: Option[String] = None, offset: Double = 0)
-  derives Encoder.AsObject, Decoder
+final case class TabItem(id: Int,
+                         path: String,
+                         anchor: Option[String] = None,
+                         offset: Double = 0,
+                         root: Option[String] = None)
+  derives Encoder.AsObject, Decoder {
+
+  /** 同じタブで開くものの鍵（スレッドのタブはチャンネルと別）. */
+  def key: String = root.fold(TabList.key(path))(r => TabList.key(path) + "/t:" + r)
+}
 
 /**
  * 開いているタブ（並び順）と今のタブ. 画面の上部のタブの列に出す. 端末ごとに覚える（画面の側の Tabs）.
- * 同じ会話（チャンネル・DM. その中のスレッドも同じ）のタブは 1 つだけにする.
+ * 同じ会話（チャンネル・DM. その中のスレッドも同じ）のタブは 1 つだけにする. ただしスレッドは、スレッドごとに別のタブでも開ける（TabItem.root）.
  */
 final case class TabList(tabs: List[TabItem] = Nil, current: Int = 0) derives Encoder.AsObject, Decoder {
 
@@ -21,19 +31,23 @@ final case class TabList(tabs: List[TabItem] = Nil, current: Int = 0) derives En
   private def nextId: Int = tabs.map(_.id).maxOption.fold(1)(_ + 1)
 
   /**
-   * path に移ったとき. 同じ会話のタブがあればそのタブに移る（path も新しくする. メッセージの位置まで動かすため）.
-   * 無ければ、newTab のとき・一覧（アクティビティ・保存など）から会話を開いたときは今のタブの右に足し、それ以外は今のタブを置き換える.
+   * path に移ったとき. 新しいタブで開くのは、newTab のときと、一覧（スレッド・保存など）から会話を開いたとき.
+   * スレッドを新しいタブで開くなら、そのスレッドのタブ（無ければ足す. 同じチャンネルのタブとは別）に移る.
+   * それ以外は、同じ会話のチャンネルのタブがあればそのタブに移る（path も新しくする. メッセージの位置まで動かすため）.
+   * 無ければ、新しいタブで開くなら今のタブの右に足し、それ以外は今のタブを置き換える.
    */
   def visit(path: String, newTab: Boolean): TabList = {
-    val k = TabList.key(path)
-    tabs.find(t => TabList.key(t.path) == k) match {
+    val fresh = newTab || active.exists(a => TabList.isList(a.path) && TabList.isConversation(path))
+    val root = TabList.threadOf(path).filter(_ => fresh)
+    val k = root.fold(TabList.key(path))(r => TabList.key(path) + "/t:" + r)
+    tabs.find(_.key == k) match {
       case Some(t) => copy(tabs = tabs.map(x => if (x.id == t.id) x.copy(path = path) else x), current = t.id)
       case None =>
         active match {
-          case Some(a) if !newTab && !(TabList.isList(a.path) && TabList.isConversation(path)) =>
+          case Some(a) if !fresh =>
             copy(tabs = tabs.map(x => if (x.id == a.id) TabItem(a.id, path) else x))
           case _ =>
-            val t = TabItem(nextId, path)
+            val t = TabItem(nextId, path, root = root)
             val i = tabs.indexWhere(_.id == current)
             val at = if (i < 0) tabs.length else i + 1
             TabList(tabs.take(at) ++ List(t) ++ tabs.drop(at), t.id).limited
@@ -41,9 +55,14 @@ final case class TabList(tabs: List[TabItem] = Nil, current: Int = 0) derives En
     }
   }
 
-  /** 今のタブの場所を書き換える（画面の中で URL だけ変えたとき. 例: スレッドを開いた・閉じた）. 別の会話になるなら何もしない. */
+  /**
+   * 今のタブの場所を書き換える（画面の中で URL だけ変えたとき. 例: スレッドを開いた・閉じた）. 別の会話になるなら何もしない.
+   * スレッドのタブは、そのスレッドを開いている場所だけを覚える（閉じても、戻ったらまたスレッドを開く）.
+   */
   def touch(path: String): TabList = active match {
-    case Some(a) if a.path != path && TabList.key(a.path) == TabList.key(path) =>
+    case Some(a)
+        if a.path != path && TabList.key(a.path) == TabList.key(path) &&
+          a.root.forall(r => TabList.threadOf(path).contains(r)) =>
       copy(tabs = tabs.map(x => if (x.id == a.id) x.copy(path = path) else x))
     case _ => this
   }
@@ -86,7 +105,7 @@ final case class TabList(tabs: List[TabItem] = Nil, current: Int = 0) derives En
   def clean: TabList = {
     val ok = tabs.filter(t => t.path.startsWith("/") && !t.path.startsWith("//"))
       .foldLeft(List.empty[TabItem])((acc, t) =>
-        if (acc.exists(x => x.id == t.id || TabList.key(x.path) == TabList.key(t.path))) acc else acc :+ t
+        if (acc.exists(x => x.id == t.id || x.key == t.key)) acc else acc :+ t
       )
     val l = TabList(ok, current)
     (if (ok.exists(_.id == current)) l else l.copy(current = ok.headOption.fold(0)(_.id))).limited
@@ -122,8 +141,13 @@ object TabList {
     case _ => None
   }
 
-  /** スレッドを開いているか. */
-  def isThread(path: String): Boolean = pathOnly(path).matches("^/c/[0-9a-fA-F-]{36}/t/.+")
+  private val Thread = "^/c/[0-9a-fA-F-]{36}/t/([0-9a-fA-F-]{36})/?$".r
+
+  /** 開いているスレッドの親のメッセージ. */
+  def threadOf(path: String): Option[String] = pathOnly(path) match {
+    case Thread(r) => Some(r.toLowerCase)
+    case _ => None
+  }
 
   /** 会話でないタブの名前. */
   def label(path: String): String = key(path) match {

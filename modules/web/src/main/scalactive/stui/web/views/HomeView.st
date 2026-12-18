@@ -32,7 +32,7 @@ object Mode {
 }
 
 case class State(unread: RV[Boolean], mode: RV[String], list: AsyncState[List[Entry]], sel: RV[Option[Sel]],
-                 timer: RV[Option[Int]] = RV(None))
+                 timer: RV[Option[Int]] = RV(None), root: ElementRef[dom.HTMLElement] = ElementRef())
 
 def initState() = {
   val legacy = dom.window.location.pathname == "/activity"
@@ -68,6 +68,7 @@ def fromNotice(n: NotificationDto): Option[Entry] = n.channel.map(c =>
 
 def mounted(s: State): Unit = {
   pageTitle("ホーム")
+  s.root.foreach(HomeWidth(_))
   if (dom.window.location.pathname != "/") syncUrl(s)
   // 新しい投稿・既読の変化があれば、少し待ってから一覧を取り直す（続けて届いたものはまとめる）
   watch(Store.events, false)((_, _) => later(s))
@@ -164,6 +165,10 @@ def homeCls(s: State) = s.sel.mapC(x => if (x.isDefined) "home opened" else "hom
 def onCls(r: RV[Boolean], base: String) = r.mapC(o => if (o) base + " on" else base)
 def modeCls(s: State, m: String) = s.mode.mapC(x => if (x == m) "chip on" else "chip")
 
+// 右側の会話の左端をドラッグして幅を変える（ダブルクリックで元の幅）
+def resizer(s: State, ev: dom.Event): Unit = s.root.foreach(HomeWidth.drag(_, ev))
+def resetWidth(s: State): Unit = s.root.foreach(HomeWidth.reset)
+
 def chanSel(s: State) = s.sel.mapC(_.filter(_.rootId.isEmpty).toList)
 def threadSel(s: State) = s.sel.mapC(_.filter(_.rootId.isDefined).toList)
 def canPost(c: UUID): Boolean = Store.channel(c).exists(x => x.member && !x.archived)
@@ -171,7 +176,7 @@ def canManage(c: UUID): Boolean = Store.channel(c).exists(_.role.contains(Channe
 </script>
 
 <template>
-  <div :class="homeCls(s)">
+  <div :class="homeCls(s)" ref="s.root">
     <section class="feed">
       <header class="fhead">
         <h1 class="grow">ホーム</h1>
@@ -206,6 +211,7 @@ def canManage(c: UUID): Boolean = Store.channel(c).exists(_.role.contains(Channe
       </div>
     </section>
     <section v-if="s.sel.mapC(_.isDefined)" class="conv">
+      <div class="resizer" title="ドラッグで幅を変える（ダブルクリックで元の幅）" @pointerdown="resizer(s, event)" @dblclick="resetWidth(s)"></div>
       <ChannelView v-for="x in chanSel(s)" :key="x.toString" :channelId="x.channelId" :target="x.messageId" :embedded="true"
         :onClose="_ => close(s)" />
       <ThreadPane v-for="x in threadSel(s)" :key="x.toString" :rootId="x.rootId.get" :channelId="x.channelId" :highlight="x.messageId"
@@ -217,8 +223,12 @@ def canManage(c: UUID): Boolean = Store.channel(c).exists(_.role.contains(Channe
 <style scoped>
 .home { flex: 1; display: flex; min-height: 0; position: relative; }
 .feed { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
-.opened .feed { flex: 0 0 min(440px, 42%); border-right: 1px solid var(--line); }
-.conv { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+.opened .feed { border-right: 1px solid var(--line); min-width: 320px; }
+/* 右側の会話. 既定は一覧に min(440px, 42%) を残す幅. ドラッグで変えた幅は --conv-w に入る */
+.conv { flex: 0 0 var(--conv-w, calc(100% - min(440px, 42%))); max-width: calc(100% - 320px); min-width: 0; display: flex; flex-direction: column;
+  min-height: 0; background: var(--bg); position: relative; }
+.resizer { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; z-index: 10; touch-action: none; }
+.resizer:hover, .resizer:active { background: var(--accent-weak); }
 .fhead { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .7rem; padding: .45rem 1rem; min-height: 50px; flex: none; }
 .fhead h1 { font-size: 1.25rem; margin: 0; white-space: nowrap; }
 .switch { white-space: nowrap; display: inline-flex; align-items: center; gap: .4rem; font-size: .85rem; cursor: pointer; }
@@ -250,7 +260,8 @@ def canManage(c: UUID): Boolean = Store.channel(c).exists(_.role.contains(Channe
 .badge { flex: none; align-self: center; background: var(--danger); color: #fff; border-radius: 999px; font-size: .7rem; padding: 0 .45rem; line-height: 1.5; }
 /* 狭い画面: 右側の会話を一覧に重ねる */
 @media (max-width: 900px) {
-  .opened .feed { flex: 1; border-right: none; }
-  .conv { position: absolute; inset: 0; z-index: 20; }
+  .opened .feed { flex: 1; border-right: none; min-width: 0; }
+  .conv { position: absolute; inset: 0; z-index: 20; max-width: none; }
+  .resizer { display: none; }
 }
 </style>

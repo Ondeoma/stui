@@ -147,6 +147,9 @@ class StoreSpec extends sbirds.testkit.DbSuite("stui") {
         ft.find(_._1.id == root.id).map(t => (t._3, t._1.recentReplies.map(_.unread))),
         Some((1, List(false, true)))
       )
+      // サイドバーの「スレッド」の未読の数（未読の返信があるフォロー中のスレッド）
+      n <- st.messages.unreadThreads(a.id)
+      _ = assertEquals(n, 1)
       _ = assertEquals(MessageStore.preview(RichText.fromPlain("あ" * 230)), "あ" * 200 + "…")
     } yield ()
   }

@@ -300,7 +300,7 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
   def unreadThreads(viewer: UUID): IO[Int] = tx(
     (sql"""select count(*) from thread_follow f join message m on m.id = f.root_id
           join channel_member cm on cm.channel_id = m.channel_id and cm.user_id = $viewer
-          where f.user_id = $viewer and f.following and""" ++ unreadReply(viewer)).query[Int].unique
+          where f.user_id = $viewer and f.following and """ ++ unreadReply(viewer)).query[Int].unique
   )
 
   // ---------------------------------------------------------------- ホーム（チャンネル・DM・スレッドの最近の動き）

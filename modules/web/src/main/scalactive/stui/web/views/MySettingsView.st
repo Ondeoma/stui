@@ -17,6 +17,8 @@ case class State(name: RV[String] = RV(""),
                  keyName: RV[String] = RV(""),
                  scopes: RV[List[String]] = RV(List("read", "write")),
                  desktop: RV[Boolean] = RV(Prefs.get("desktop", "on") == "on"),
+                 // プッシュ通知を押したときの開き方（"new"・"focus". サーバーに保存. 通知の欄の PushToggle と同じ設定）
+                 openMode: RV[String] = RV(""),
                  whileViewing: RV[Boolean] = RV(true),
                  days: RV[String] = RV("90"),
                  created: RV[Option[String]] = RV(None),
@@ -26,11 +28,17 @@ case class State(name: RV[String] = RV(""),
 
 def initState() = State(upload = useAction())
 
+/** プッシュ通知を押したときの開き方を変える（"focus" なら、開いている画面にタブを足して開く）. */
+def setOpenMode(s: State, mode: String): Unit =
+  Toasts.report(sbirds.web.Pwa.setOpenMode(mode))(m => { s.openMode := m; Toasts.show("保存しました") })
+def openCls(s: State, mode: String) = s.openMode.mapC(m => if (m == mode) "chip active" else "chip")
+
 def mounted(s: State): Unit = {
   pageTitle("個人設定")
   Store.me.v.foreach { m => s.name := m.name; s.tz := m.timezone }
   Api.get[List[NotifyPrefDto]]("/api/me/notify-prefs").foreach(s.prefs := _)
   Api.get[PushPrefsDto]("/api/me/push-prefs").foreach(p => s.whileViewing := p.whileViewing)
+  sbirds.web.Pwa.openMode().foreach(s.openMode := _)
   loadKeys(s)
   loadLinks(s)
   // 連携の許可画面から戻ったとき（?integration=skiwi&result=connected）
@@ -167,7 +175,14 @@ def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
       </div>
       <div class="field"><span>タブ機能</span>
         <label class="check"><input type="checkbox" :checked="Keys.tabs.v" @change="Keys.setTabs(Dom.checked(event))"> 画面の上部にタブの列を出し、チャンネル・DM・スレッドをタブで開いておく</label>
-        <span class="muted small">プッシュ通知やメールなどのリンクから開いた会話や、サイドバーを {{ Keys.mod }}+クリックしたチャンネルは新しいタブで開きます。開いているタブはこの端末に記憶します。プッシュ通知を押したときに今の画面へタブを足すには、通知の開き方を「開いている画面で切り替える」にしてください。</span>
+        <span class="muted small">プッシュ通知やメールなどのリンクから開いた会話や、サイドバーを {{ Keys.mod }}+クリックしたチャンネルは新しいタブで開きます。開いているタブはこの端末に記憶します。</span>
+        <div v-if="Keys.tabs" class="sub"><span class="small">プッシュ通知を押したとき</span>
+          <div class="chips">
+            <button :class='openCls(s, "focus")' title="開いている画面があれば、その画面にタブを足して開きます" @click='setOpenMode(s, "focus")'>開いている画面で切り替える（タブを足す）</button>
+            <button :class='openCls(s, "new")' @click='setOpenMode(s, "new")'>新しいブラウザのタブで開く</button>
+          </div>
+          <span class="muted small">通知の欄の「通知を押したとき」と同じ設定です（プッシュ通知を受け取っている端末で効きます）。</span>
+        </div>
       </div>
     </section>
 
@@ -244,6 +259,7 @@ def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
 <style scoped>
 .avatar-row { margin-bottom: .8rem; gap: 1rem; }
 .scopes { margin: .5rem 0; }
+.sub { display: flex; flex-direction: column; gap: .3rem; margin-top: .5rem; }
 .created { border: 1px solid var(--ok); border-radius: 8px; padding: .8rem 1rem; margin: 1rem 0; background: color-mix(in srgb, var(--ok) 8%, transparent); }
 .keytext { background: var(--side); padding: .3rem .5rem; border-radius: 5px; word-break: break-all; font-size: .8rem; }
 .keys { margin-top: 1rem; }

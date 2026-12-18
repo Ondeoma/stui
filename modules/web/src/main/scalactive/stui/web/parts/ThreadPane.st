@@ -79,12 +79,16 @@ def rootRows(s: State) = computed { val e = s.editing.v; s.root.v.toList.map(r =
 def count(s: State) = s.replies.mapC(r => s"${r.size}件の返信")
 def followLabel(s: State) = s.following.mapC(f => if (f) "フォロー中" else "フォローする")
 def channelName(props: Props): String = Store.channel(props.channelId).map(c => (if (ChannelKind.isDm(c.kind)) "" else "#") + Store.title(c)).getOrElse("")
+
+/** このスレッドだけのタブで見ているか（そのときは「新しいタブで開く」を出さない）. */
+def inOwnTab(props: Props): Boolean = Tabs.list.v.active.exists(_.root.contains(props.rootId.toString))
 </script>
 
 <template>
   <div class="phead">
     <div class="grow"><b>スレッド</b> <span class="muted small">{{ channelName(props) }}</span></div>
     <button class="ghost small" @click="toggleFollow(s, props)">{{ followLabel(s) }}</button>
+    <button v-if="Keys.tabs.v && !inOwnTab(props)" class="ghost" title="このスレッドを新しいタブで開く" @click="Tabs.openNew(Paths.thread(props.channelId, props.rootId))">⧉</button>
     <button v-if="props.expand" class="ghost" title="全画面で開く" @click="Router.go(Paths.thread(props.channelId, props.rootId))">⤢</button>
     <button class="ghost" title="閉じる" @click="props.onClose(())">✕</button>
   </div>

@@ -114,7 +114,9 @@ def channelMenu(c: ChannelDto, zone: String, e: dom.Event): Unit = {
     (if (i > 0) List("up" -> "上へ") else Nil) ++ (if (i >= 0 && i < ids.size - 1) List("down" -> "下へ") else Nil)
   val toGroups = groups.v.filterNot(g => "g:" + g.id == zone).map(g => ("g:" + g.id) -> s"グループ「${g.name}」へ移す")
   val out = if (zone.startsWith("g:")) List("out" -> "グループから外す（元の区分に戻す）") else Nil
-  Dialog.choose(s"「${channelName(c)}」", moves ++ toGroups ++ out :+ ("new" -> "新しいグループを作って移す"), radio = true) {
+  val tab = if (Tabs.enabled) List("tab" -> "新しいタブで開く") else Nil
+  Dialog.choose(s"「${channelName(c)}」", tab ++ moves ++ toGroups ++ out :+ ("new" -> "新しいグループを作って移す"), radio = true) {
+    case "tab"  => Store.sideOpen := false; Tabs.openNew(Paths.channel(c.id))
     case "up"   => moveTo(c.id, zone, ids.lift(i - 1))
     case "down" => moveTo(c.id, zone, ids.lift(i + 2))
     case "out"  => moveTo(c.id, "chans", None)
