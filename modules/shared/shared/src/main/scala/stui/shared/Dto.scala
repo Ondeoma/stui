@@ -326,7 +326,18 @@ final case class MessageDto(id: UUID,
                             reactions: List[ReactionDto],
                             pinned: Boolean,
                             saved: Boolean,
-                            attachments: List[AttachmentDto]) derives Encoder.AsObject, Decoder
+                            attachments: List[AttachmentDto],
+                            recentReplies: List[ReplyPreview] = Nil,
+                            unreadReplies: Int = 0,
+                            followingThread: Boolean = false) derives Encoder.AsObject, Decoder
+
+/**
+ * スレッドの直近の返信（スレッドの画面のカードに出す. 古い順）. text は本文の文字だけの頭.
+ * unread は、見ている人がまだ読んでいない返信か（フォローしているスレッドだけ. 自分の返信は既読）.
+ * MessageDto.unreadReplies は、そのスレッドのまだ読んでいない返信の数. followingThread は、見ている人がフォローしているか.
+ */
+final case class ReplyPreview(id: UUID, author: Option[UserBrief], text: String, createdAt: Timestamp, unread: Boolean)
+  derives Encoder.AsObject, Decoder
 
 /** 投稿. body は Tiptap の文書（API では Markdown の文字列も可）. attachmentIds は先にアップロードした添付. */
 final case class PostMessageReq(body: Json,

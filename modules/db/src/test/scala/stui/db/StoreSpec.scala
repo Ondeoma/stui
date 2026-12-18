@@ -116,6 +116,41 @@ class StoreSpec extends sbirds.testkit.DbSuite("stui") {
     } yield ()
   }
 
+  withStores("スレッド: 親のメッセージに直近の返信（既読・未読つき）と、まだ読んでいない返信の数を付ける（自分の返信は数えない）") { st =>
+    def rootOf(c: UUID, viewer: UUID, id: UUID) =
+      st.messages.page(c, viewer, None, None, None, 50).map(_.messages.find(_.id == id).get)
+    for {
+      a <- user(st, "親 を書く人")
+      b <- user(st, "返信 を書く人")
+      c <- st.channels.create(uniq("最後の返信"), ChannelKind.Public, "", "", a.id, List(b.id)).map(_.toOption.get)
+      root <- post(st, c.id, a.id, "親")
+      _ <- post(st, c.id, b.id, "一つ目", Some(root.id))
+      _ <- post(st, c.id, b.id, "二つ目の返信\n改行あり", Some(root.id))
+      ra <- rootOf(c.id, a.id, root.id)
+      _ = assertEquals(
+        ra.recentReplies.map(r => (r.author.map(_.id), r.text, r.unread)),
+        List((Some(b.id), "一つ目", true), (Some(b.id), "二つ目の返信 改行あり", true))
+      )
+      _ = assertEquals((ra.unreadReplies, ra.followingThread), (2, true))
+      // 返信した本人には、自分の返信は未読にならない
+      rb <- rootOf(c.id, b.id, root.id)
+      _ = assertEquals((rb.unreadReplies, rb.recentReplies.map(_.unread)), (0, List(false, false)))
+      // スレッドを読むと 0 に. その後の返信だけが未読. カードには直近の 2 件だけ
+      _ <- st.messages.markThreadRead(root.id, a.id)
+      _ <- post(st, c.id, b.id, "三つ目", Some(root.id))
+      ra2 <- rootOf(c.id, a.id, root.id)
+      _ = assertEquals(ra2.unreadReplies, 1)
+      _ = assertEquals(ra2.recentReplies.map(r => (r.text, r.unread)), List("二つ目の返信 改行あり" -> false, "三つ目" -> true))
+      // スレッドの画面の一覧（フォロー中のスレッド）の親にも、同じものが付く
+      ft <- st.messages.followedThreads(a.id, 10)
+      _ = assertEquals(
+        ft.find(_._1.id == root.id).map(t => (t._3, t._1.recentReplies.map(_.unread))),
+        Some((1, List(false, true)))
+      )
+      _ = assertEquals(MessageStore.preview(RichText.fromPlain("あ" * 230)), "あ" * 200 + "…")
+    } yield ()
+  }
+
   withStores("ホーム: チャンネルの最後の投稿とフォロー中のスレッドを新しい順に. 未読だけ・スレッドだけで絞る") { st =>
     for {
       a <- user(st, "ホーム A")

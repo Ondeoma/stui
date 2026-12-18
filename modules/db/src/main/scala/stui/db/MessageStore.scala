@@ -105,7 +105,46 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
           sql"select message_id from saved_message where user_id = $viewer and message_id = any(${ids.toArray})".query[
             UUID
           ].to[List].map(_.toSet)
+        // スレッドの直近の返信（2 件）と、見ている人の既読の位置（フォローしているスレッドだけ）
+        lasts <- if roots.isEmpty then
+          List.empty[(UUID, UUID, Option[UUID], Json, java.time.Instant, Long)].pure[ConnectionIO]
+        else
+          sql"""select root_id, id, author_id, body, created_at, seq from (
+                  select root_id, id, author_id, body, created_at, seq,
+                         row_number() over (partition by root_id order by seq desc) rn
+                  from message where root_id = any(${roots.toArray}) and deleted_at is null) x
+                where rn <= ${MessageStore.RecentReplies} order by root_id, seq"""
+            .query[(UUID, UUID, Option[UUID], Json, java.time.Instant, Long)].to[List]
+        lastAuthors <- {
+          val more = lasts.flatMap(_._3).distinct.filterNot(authors.contains)
+          if more.isEmpty then Map.empty[UUID, UserBrief].pure[ConnectionIO]
+          else
+            sql"select id, name, avatar_url, is_bot from app_user where id = any(${more.toArray})"
+              .query[UserBrief].to[List].map(_.map(u => u.id -> u).toMap)
+        }
+        readUpTo <- if roots.isEmpty then Map.empty[UUID, Long].pure[ConnectionIO]
+        else
+          sql"""select root_id, last_read_seq from thread_follow
+                where user_id = $viewer and following and root_id = any(${roots.toArray})"""
+            .query[(UUID, Long)].to[List].map(_.toMap)
+        unread <- if readUpTo.isEmpty then Map.empty[UUID, Int].pure[ConnectionIO]
+        else
+          sql"""select r.root_id, count(*)::int from message r
+                join thread_follow f on f.root_id = r.root_id and f.user_id = $viewer and f.following
+                where r.root_id = any(${roots.toArray}) and r.seq > f.last_read_seq and r.deleted_at is null
+                  and r.author_id is distinct from $viewer
+                group by r.root_id""".query[(UUID, Int)].to[List].map(_.toMap)
       } yield {
+        val lm = lasts.groupMap(_._1) { (root, id, a, body, at, seq) =>
+          val isUnread = readUpTo.get(root).exists(seq > _) && !a.contains(viewer)
+          ReplyPreview(
+            id,
+            a.flatMap(x => authors.get(x).orElse(lastAuthors.get(x))),
+            MessageStore.preview(body),
+            at,
+            isUnread
+          )
+        }
         val rm = reacts.groupBy(_._1).view.mapValues(xs =>
           xs.groupBy(_._2).toList.sortBy((e, _) => xs.indexWhere(_._2 == e)).map((e, us) =>
             ReactionDto(e, us.map(_._3))
@@ -136,7 +175,10 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
             if del then Nil else rm.getOrElse(m.id, Nil),
             m.pinnedAt.isDefined && !del,
             saved(m.id),
-            if del then Nil else fm.getOrElse(m.id, Nil)
+            if del then Nil else fm.getOrElse(m.id, Nil),
+            lm.getOrElse(m.id, Nil),
+            unread.getOrElse(m.id, 0),
+            readUpTo.contains(m.id)
           )
         }
       }
@@ -651,6 +693,15 @@ object Files {
 }
 
 object MessageStore {
+
+  /** チャンネルの一覧のスレッドのカードに出す、直近の返信の数. */
+  val RecentReplies = 2
+
+  /** 返信の頭（文字だけ・改行は空白にして 200 文字まで. 画面では 2 行で切る）. */
+  def preview(body: Json): String = {
+    val t = RichText.toPlain(body).replaceAll("\\s+", " ").trim
+    if t.length <= 200 then t else t.take(200) + "…"
+  }
 
   /** MessageRow の列（メッセージの別名は m）。検索（SearchStore）でも使う。 */
   val cols: Fragment =
