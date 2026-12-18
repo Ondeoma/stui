@@ -19,6 +19,21 @@ object Store {
   val me: RV[Option[MeDto]] = RV(None)
   val config: RV[Option[ClientConfigDto]] = RV(None)
   val channels: RV[List[ChannelDto]] = RV(Nil)
+
+  /** サイドバーの並び（自分で作ったグループとチャンネルの並び. サーバーに覚える）. */
+  val sidebar: RV[SidebarLayoutDto] = RV(SidebarLayoutDto())
+
+  def loadSidebar(): Unit = Api.get[SidebarLayoutDto]("/api/me/sidebar").foreach(sidebar := _)
+
+  /** 並びを変える（すぐ画面に出し、サーバーに覚える. 失敗したら読み直す）. */
+  def saveSidebar(l: SidebarLayoutDto): Unit = {
+    val c = l.clean
+    sidebar := c
+    Api.put[SidebarLayoutDto]("/api/me/sidebar", io.circe.syntax.EncoderOps(c).asJson).failed.foreach { e =>
+      Toasts.error(e)
+      loadSidebar()
+    }
+  }
   val unread: RV[UnreadDto] = RV(UnreadDto(0, 0))
   val threadsUnread: RV[Int] = RV(0)
   val savedCount: RV[Int] = RV(0)

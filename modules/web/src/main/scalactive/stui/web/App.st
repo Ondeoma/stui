@@ -48,6 +48,7 @@ def mounted(s: State): Unit = {
     val st = dom.document.createElement("style")
     st.textContent = s""".rich .mention[data-user-id="${me.id}"] { background: rgba(250, 204, 21, .4); color: inherit; }"""
     dom.document.head.appendChild(st)
+    Store.loadSidebar()
     Store.loadChannels().onComplete { _ =>
       Store.poll()
       Store.connect()
@@ -112,6 +113,7 @@ def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
         <RouterLink to="/activity" class="icon bell">
           🔔<span v-if="hasUnread" class="dot">{{ unreadLabel }}</span>
         </RouterLink>
+        <AppSwitcher />
         <div class="me">
           <button class="ghost me-btn" @click="s.menu := !s.menu.v"><Avatar :user="meBrief.v" :size="26" /><span class="hide-sp">{{ userName }}</span> ▾</button>
           <div v-if="s.menu" class="menu-bg" @click="s.menu := false"></div>
