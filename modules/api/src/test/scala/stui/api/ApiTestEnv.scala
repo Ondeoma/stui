@@ -56,6 +56,7 @@ final class ApiTestEnv(xa: doobie.Transactor[IO],
     new AuthRoutes(None, users, channels, activity, sess, access, api).routes <+>
       new UserRoutes(users, activity, None, sbirds.auth.IdpDirectory.none, sess, access, api).routes <+>
       new EmojiRoutes(new EmojiStore(xa), None, sess, access).routes <+>
+      new RecentEmojiRoutes(new sbirds.db.RecentEmojiStore(xa), sess, access).routes <+>
       new AdminRoutes(users, channels, activity, sess, access).routes <+>
       new HookRoutes(
         new HookStore(xa, TestBox.box),

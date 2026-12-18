@@ -130,6 +130,7 @@ object Main extends IOApp.Simple {
             new AdminRoutes(users, channels, activity, sess, access).routes <+>
             new WorkHoursRoutes(workHours, sess, access).routes <+>
             new PresenceRoutes(presence, sess, access).routes <+>
+            new RecentEmojiRoutes(new sbirds.db.RecentEmojiStore(xa), sess, access).routes <+>
             new AgentRoutes(users, channels, chat, activity, sess, access).routes <+>
             new ChannelRoutes(channels, messages, users, activity, chat, voice, sess, access).routes <+>
             new MessageRoutes(messages, channels, activity, chat, blobs, sess, access, cfg.api).routes <+>

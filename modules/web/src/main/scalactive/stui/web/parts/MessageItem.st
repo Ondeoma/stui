@@ -104,6 +104,8 @@ def saveEdit(s: State, props: Props): Unit = s.editor.v.foreach { ed =>
 def react(s: State, props: Props, emoji: String): Unit = {
   s.picker := false
   val on = !props.m.reactions.exists(r => r.emoji == emoji && r.users.exists(u => Store.myId.contains(u.id)))
+  // 付いているものを押したとき・すぐ押せるボタンから付けたときも「最近」に入れる
+  if (on) sbirds.web.RecentEmojis.use(emoji)
   Toasts.report(Api.react(props.m.id, emoji, on))(rs => props.onChanged(props.m.copy(reactions = rs)))
 }
 
