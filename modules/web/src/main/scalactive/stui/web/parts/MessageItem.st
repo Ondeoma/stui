@@ -54,6 +54,12 @@ def viaLabel(props: Props): String = props.m.via match {
 def images(props: Props): List[AttachmentDto] = props.m.attachments.filter(_.contentType.startsWith("image/"))
 def files(props: Props): List[AttachmentDto] = props.m.attachments.filterNot(_.contentType.startsWith("image/"))
 
+/** 画像（本文に埋め込んだものと添付）の数. たためるのは 1 枚以上あるとき. */
+def imageCount(props: Props): Int = images(props).size + ImageFold.inline(props.m.html)
+def folded(props: Props) = computed { ImageFold.folded(props.m.id.toString) }
+def foldLabel(props: Props) = folded(props).mapC(f => if (f) s"▸ 画像 ${imageCount(props)} 枚（たたんでいます. 押すと表示）" else "▾ 画像をたたむ")
+def richCls(props: Props) = folded(props).mapC(f => if (f) "rich imgs-folded" else "rich")
+
 def fileIcon(a: AttachmentDto): String = FileIcons.of(a.fileName, contentType = a.contentType)
 
 def link(props: Props): String = s"${dom.window.location.origin}/m/${props.m.id}"
@@ -157,7 +163,9 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
         <div v-if="props.m.alsoChannel && !props.inThread" class="also muted small" @click="props.onReply(props.m)">スレッドへの返信</div>
         <div v-if="props.m.deleted" class="muted deleted">（このメッセージは削除されました）</div>
         <template v-if="!props.m.deleted">
-          <div v-if="!props.editing" class="rich">
+          <button v-if="imageCount(props) > 0 && !props.editing" type="button" class="fold" :aria-expanded="!folded(props).v"
+            @click="ImageFold.toggle(props.m.id.toString)">{{ foldLabel(props) }}</button>
+          <div v-if="!props.editing" :class="richCls(props)">
             <div v-html="props.m.html" v-rich="props.m.html"></div>
             <span v-if="edited(props)" class="muted small edited">（編集済み）</span>
           </div>
@@ -172,7 +180,7 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
             <div class="grow"><b>{{ meeting(props).map(_._2).getOrElse("") }}</b><div class="muted small">{{ AppNames.of("skaka") }} の Web 会議</div></div>
             <a class="btn primary small" :href='meeting(props).map(_._1).getOrElse("#")' target="_blank" rel="noopener">参加する</a>
           </div>
-          <div v-if="images(props).nonEmpty" class="images">
+          <div v-if="images(props).nonEmpty && !folded(props).v" class="images">
             <a v-for="a in images(props)" :key="a.id" :href="a.url" target="_blank" rel="noopener" class="img"><img :src="a.url" :alt="a.fileName" loading="lazy"></a>
           </div>
           <div v-if="files(props).nonEmpty" class="files">
@@ -242,6 +250,8 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
   max-width: 460px; background: var(--card); }
 .mic { font-size: 1.6rem; color: var(--accent); display: flex; }
 .saved { color: var(--accent); }
+.fold { display: block; background: none; border: none; padding: .1rem 0; color: var(--muted); font-size: .78rem; cursor: pointer; }
+.fold:hover { color: var(--accent); }
 .images { display: flex; gap: .4rem; flex-wrap: wrap; margin: .35rem 0; }
 .img img { max-width: 360px; max-height: 260px; border-radius: 8px; border: 1px solid var(--line); display: block; object-fit: cover; }
 .files { display: flex; flex-direction: column; gap: .3rem; margin: .35rem 0; }

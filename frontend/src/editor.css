@@ -75,6 +75,8 @@
 .sk-area [data-resize-handle="bottom-right"] { cursor: nwse-resize; }
 .sk-area img.ProseMirror-selectednode, .sk-area .ProseMirror-selectednode img { outline: 2px solid var(--accent); }
 .rich img { height: auto; }
+/* メッセージの画像をたたんだとき（ImageFold）は、本文に埋め込んだ画像も隠す（カスタム絵文字は残す） */
+.rich.imgs-folded img:not(.cemoji) { display: none; }
 .rich img[data-align="center"] { display: block; margin-left: auto; margin-right: auto; }
 .rich img[data-align="right"] { display: block; margin-left: auto; }
 .rich img[data-align="left"] { display: block; }
