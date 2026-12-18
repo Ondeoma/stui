@@ -57,7 +57,6 @@ def files(props: Props): List[AttachmentDto] = props.m.attachments.filterNot(_.c
 /** 画像（本文に埋め込んだものと添付）の数. たためるのは 1 枚以上あるとき. */
 def imageCount(props: Props): Int = images(props).size + ImageFold.inline(props.m.html)
 def folded(props: Props) = computed { ImageFold.folded(props.m.id.toString) }
-def foldLabel(props: Props) = folded(props).mapC(f => if (f) s"▸ 画像 ${imageCount(props)} 枚（たたんでいます. 押すと表示）" else "▾ 画像をたたむ")
 def richCls(props: Props) = folded(props).mapC(f => if (f) "rich imgs-folded" else "rich")
 
 def fileIcon(a: AttachmentDto): String = FileIcons.of(a.fileName, contentType = a.contentType)
@@ -159,12 +158,12 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
           <a :href='"/m/" + props.m.id' class="time" :title="Fmt.dateTime(props.m.createdAt)" @click.prevent="copyLink(s, props)">{{ Fmt.time(props.m.createdAt) }}</a>
           <span v-if="viaLabel(props).nonEmpty" class="muted small">{{ viaLabel(props) }}</span>
           <span v-if="props.m.pinned" class="pin-mark">📌 ピン留め</span>
+          <ImageFoldButton v-if="!props.editing" :messageId="props.m.id" :count="imageCount(props)" />
         </div>
         <div v-if="props.m.alsoChannel && !props.inThread" class="also muted small" @click="props.onReply(props.m)">スレッドへの返信</div>
         <div v-if="props.m.deleted" class="muted deleted">（このメッセージは削除されました）</div>
         <template v-if="!props.m.deleted">
-          <button v-if="imageCount(props) > 0 && !props.editing" type="button" class="fold" :aria-expanded="!folded(props).v"
-            @click="ImageFold.toggle(props.m.id.toString)">{{ foldLabel(props) }}</button>
+          <div v-if="props.compact && !props.editing && imageCount(props) > 0" class="cfold"><ImageFoldButton :messageId="props.m.id" :count="imageCount(props)" /></div>
           <div v-if="!props.editing" :class="richCls(props)">
             <div v-html="props.m.html" v-rich="props.m.html"></div>
             <span v-if="edited(props)" class="muted small edited">（編集済み）</span>
@@ -250,8 +249,8 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
   max-width: 460px; background: var(--card); }
 .mic { font-size: 1.6rem; color: var(--accent); display: flex; }
 .saved { color: var(--accent); }
-.fold { display: block; background: none; border: none; padding: .1rem 0; color: var(--muted); font-size: .78rem; cursor: pointer; }
-.fold:hover { color: var(--accent); }
+/* 続けての投稿（名前と時刻を省く）では、本文の上に置く */
+.cfold { line-height: 1.2; }
 .images { display: flex; gap: .4rem; flex-wrap: wrap; margin: .35rem 0; }
 .img img { max-width: 360px; max-height: 260px; border-radius: 8px; border: 1px solid var(--line); display: block; object-fit: cover; }
 .files { display: flex; flex-direction: column; gap: .3rem; margin: .35rem 0; }

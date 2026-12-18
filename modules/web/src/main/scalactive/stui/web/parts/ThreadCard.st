@@ -30,6 +30,12 @@ def moreLabel(props: Props): String = {
   s"他${hidden(props)}件の返信を表示" + (if (u > 0) s"（未読 ${u}件を含む）" else "（既読）")
 }
 
+/** 親のメッセージに埋め込んだ画像の数（たたむ）. */
+def imageCount(props: Props): Int = ImageFold.inline(root(props).html)
+def richCls(s: State, props: Props) = computed {
+  (if (s.open.v || !long(props)) "rich" else "rich clamp") + (if (ImageFold.folded(root(props).id.toString)) " imgs-folded" else "")
+}
+
 /** 親のメッセージが長い（3 行で切って「続きを表示」を出す）. */
 def long(props: Props): Boolean = Html.text(root(props).html).length > 120 || root(props).html.split("<p").length > 4
 
@@ -51,8 +57,9 @@ def when(t: Timestamp): String =
     <div class="row top">
       <Avatar :user="root(props).author.map(person)" :size="36" />
       <div class="grow body">
-        <div><b>{{ name(root(props)) }}</b> <span class="muted small">{{ Fmt.dateTime(root(props).createdAt) }}</span></div>
-        <div :class='if (s.open.v || !long(props)) "rich" else "rich clamp"' v-html="root(props).html" v-rich="root(props).html"></div>
+        <div><b>{{ name(root(props)) }}</b> <span class="muted small">{{ Fmt.dateTime(root(props).createdAt) }}</span>
+          <ImageFoldButton :messageId="root(props).id" :count="imageCount(props)" /></div>
+        <div :class="richCls(s, props)" v-html="root(props).html" v-rich="root(props).html"></div>
         <button v-if="!s.open.v && long(props)" class="link small" @click.stop="s.open := true">続きを表示</button>
         <div v-if="root(props).attachments.nonEmpty" class="muted small">📎 {{ root(props).attachments.map(_.fileName).mkString("、") }}</div>
       </div>

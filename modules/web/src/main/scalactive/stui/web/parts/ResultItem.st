@@ -13,6 +13,10 @@ def name(props: Props): String =
 
 def where(props: Props): String = Store.prefix(props.channel.kind) + Store.titleOf(props.channel) + (if (props.m.rootId.isDefined) "（スレッド）" else "")
 def html(props: Props): String = props.snippet.filter(_.nonEmpty).getOrElse(props.m.html)
+
+/** 本文に埋め込んだ画像の数（たたむ. 添付は名前だけ出す）. */
+def imageCount(props: Props): Int = ImageFold.inline(html(props))
+def richCls(props: Props) = computed { if (ImageFold.folded(props.m.id.toString)) "rich imgs-folded" else "rich" }
 </script>
 
 <template>
@@ -21,8 +25,9 @@ def html(props: Props): String = props.snippet.filter(_.nonEmpty).getOrElse(prop
     <div class="row top">
       <Avatar :user="props.m.author.map(person)" :size="32" />
       <div class="grow body">
-        <div><b>{{ name(props) }}</b> <span class="muted small">{{ Fmt.dateTime(props.m.createdAt) }}</span></div>
-        <div class="rich" v-html="html(props)" v-rich="html(props)"></div>
+        <div><b>{{ name(props) }}</b> <span class="muted small">{{ Fmt.dateTime(props.m.createdAt) }}</span>
+          <ImageFoldButton :messageId="props.m.id" :count="imageCount(props)" /></div>
+        <div :class="richCls(props)" v-html="html(props)" v-rich="html(props)"></div>
         <div v-if="props.m.attachments.nonEmpty" class="muted small">📎 {{ props.m.attachments.map(_.fileName).mkString("、") }}</div>
       </div>
     </div>
