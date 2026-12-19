@@ -5,7 +5,6 @@ import stui.shared.*
 
 import java.util.UUID
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
-import scala.scalajs.js
 
 // スレッド（親のメッセージと返信、返信の入力欄、フォロー）. 右の欄に出す. expand ならヘッダーに「全画面で開く」を出す（ホーム）.
 case class Props(rootId: UUID, channelId: UUID, highlight: Option[UUID] = None, canPost: Boolean = true, canManage: Boolean = false,
@@ -38,7 +37,7 @@ def load(s: State, props: Props, scroll: Boolean = false): Unit =
       s.following := t.following
       Api.threadRead(props.rootId).foreach(_ => Store.reloadChannels())
       if (scroll) dom.window.setTimeout(() => props.highlight match {
-        case Some(h) => Option(dom.document.getElementById(s"tmsg-$h")).foreach(_.asInstanceOf[js.Dynamic].scrollIntoView(js.Dynamic.literal(block = "center")))
+        case Some(h) => Reveal(s"tmsg-$h", Reveal.ThreadGap)
         case None    => s.scroller.foreach(el => el.scrollTop = el.scrollHeight.toDouble)
       }, 60)
     case scala.util.Failure(e) => s.error := e.getMessage
@@ -94,8 +93,8 @@ def inOwnTab(props: Props): Boolean = Tabs.list.v.active.exists(_.root.contains(
   </div>
   <div class="tbody" ref="s.scroller">
     <p v-if="s.error.mapC(_.nonEmpty)" class="error pad">{{ s.error }}</p>
-    <div v-for="r in rootRows(s)" :key="r.m.id" class="root">
-      <MessageItem :m="r.m" :inThread="true" :canPost="props.canPost" :canManage="props.canManage" :editing="r.editing"
+    <div v-for="r in rootRows(s)" :key="r.m.id" :id='"tmsg-" + r.m.id' class="root">
+      <MessageItem :m="r.m" :inThread="true" :canPost="props.canPost" :canManage="props.canManage" :highlight="props.highlight.contains(r.m.id)" :editing="r.editing"
         :onEdit="e => s.editing := e" :onChanged="m => s.root := Some(m)" :onRemoved="_ => load(s, props)" />
     </div>
     <div class="count"><span>{{ count(s) }}</span></div>

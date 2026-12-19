@@ -7,7 +7,6 @@ import stui.shared.*
 
 import java.util.UUID
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
-import scala.scalajs.js
 
 // チャンネル・DM の画面: ヘッダー（名前・トピック・ブックマーク・ピン留め・メンバー・会議）、メッセージの一覧、入力欄、右のスレッド・詳細.
 // embedded: ホームの右側に開いたもの（URL・画面の題は変えず、ヘッダーに「全画面で開く」「閉じる」を出す. スレッドなどは会話に重ねて出す）.
@@ -60,7 +59,7 @@ def mounted(s: State, props: Props): Unit = {
       Api.message(m).flatMap(x => Api.messages(props.channelId, around = Some(x.seq))).onComplete {
         case scala.util.Success(p) =>
           setPage(s, p); s.highlight := Some(m)
-          dom.window.setTimeout(() => Option(dom.document.getElementById(s"msg-$m")).foreach(_.asInstanceOf[js.Dynamic].scrollIntoView(js.Dynamic.literal(block = "center"))), 60)
+          Reveal(s"msg-$m")
         case scala.util.Failure(_) => loadLatest(s, props)
       }
     case None => loadLatest(s, props)
