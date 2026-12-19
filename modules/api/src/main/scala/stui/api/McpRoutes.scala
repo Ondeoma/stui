@@ -88,7 +88,10 @@ final class McpRoutes(api: HttpRoutes[IO],
     val replies = c.get[Int]("replyCount").getOrElse(0)
     // 添付は名前と ID（中身は get_attachment で読む）
     val files =
-      c.downField("attachments").as[List[Json]].getOrElse(Nil).map(f => s"${s(f, "fileName")}（file_id=${s(f, "id")}）")
+      c.downField("attachments").as[List[Json]].getOrElse(Nil).map(f =>
+        s"${s(f, "fileName")}（file_id=${s(f, "id")}）"
+      ) ++
+        c.downField("body").focus.toList.flatMap(RichText.fileIds).map(id => s"本文の画像（file_id=$id）")
     val reacts = c.downField("reactions").as[List[Json]].getOrElse(Nil).map(r =>
       s"${s(r, "emoji")}${r.hcursor.downField("users").as[List[Json]].map(_.size).getOrElse(0)}"
     )
