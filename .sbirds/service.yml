@@ -9,3 +9,6 @@ links:                  # 連携して使う相手（相手も入れたときだ
   skaka: {scopes: [read, write]}   # 会議室を作る（LinkServiceRoutes）
   skorimako: {scopes: [read]}
   skuaka: {scopes: [read, write]}  # Todo の期日を予定に入れる
+secrets:                # サービス固有の秘密の値（optional は入れたときだけ渡す）
+  GOOGLE_CLIENT_ID: optional       # Todo の期日を Google カレンダーに入れる（2 つそろえたときだけ）
+  GOOGLE_CLIENT_SECRET: optional
