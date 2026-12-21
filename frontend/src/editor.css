@@ -13,10 +13,12 @@
 .sk-mention-item.selected, .sk-mention-item:hover { background: var(--accent-weak); }
 .sk-mention-empty { padding: 6px 10px; color: var(--muted); font-size: .85rem; }
 
-.rich, .sk-area .ProseMirror { line-height: 1.5; word-break: break-word; }
+.rich, .sk-area .ProseMirror { line-height: 1.45; word-break: break-word; }
 .rich > :first-child, .sk-area .ProseMirror > :first-child { margin-top: 0; }
 .rich > :last-child, .sk-area .ProseMirror > :last-child { margin-bottom: 0; }
-.rich p, .sk-area .ProseMirror p { margin: .2em 0; }
+/* 段落は 1 行として詰めて並べる（Shift+Enter の改行も段落になる）. 中身のない段落は、意図した空行として 1 行分の高さを残す */
+.rich p, .sk-area .ProseMirror p { margin: 0; }
+.rich p:empty::before { content: "\00a0"; }
 /* リスト・ToDo は行の間を詰める */
 .rich ul, .rich ol, .sk-area ul, .sk-area ol { margin: .25em 0; padding-left: 1.4em; }
 .rich li, .sk-area li { margin: 0; }

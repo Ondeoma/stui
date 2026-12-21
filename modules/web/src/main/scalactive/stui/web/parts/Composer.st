@@ -19,7 +19,6 @@ case class State(act: ActionState,
                  files: RV[List[AttachmentDto]] = RV(Nil),
                  uploading: RV[Int] = RV(0),
                  also: RV[Boolean] = RV(false),
-                 picker: RV[Boolean] = RV(false),
                  schedule: RV[Option[Json]] = RV(None),
                  draft: RV[Option[Option[Json]]] = RV(None),
                  pending: RV[Option[Int]] = RV(None),
@@ -81,8 +80,6 @@ def send(s: State, props: Props): Unit = s.editor.v.foreach { ed =>
   }
 }
 
-def emoji(s: State, e: String): Unit = { s.picker := false; s.editor.v.foreach(_.insertText(e)) }
-
 /** skaka に会議室を作って案内を投稿する（連携していなければ連携の画面へ）. */
 def meeting(s: State, props: Props): Unit =
   Api.meeting(props.channelId, None, props.rootId).onComplete {
@@ -141,12 +138,7 @@ def channelLabel(props: Props): String = Store.channel(props.channelId).map(c =>
       </div>
       <div class="bar">
         <button class="ghost tb aa" title="書式のツールバーを出す・隠す" @click="toggleTb(s)">Aa</button>
-        <button class="ghost tb" title="ファイル・画像を添付（貼り付け・ドロップでも。画像は本文に埋め込みます）" @click="s.editor.v.foreach(_.pickFile())"><span class="ico ico-paperclip"></span></button>
-        <span class="pick-wrap">
-          <button class="ghost tb" title="絵文字" @click="s.picker := !s.picker.v">😀</button>
-          <EmojiPicker :categories="Reactions.categories" v-if="s.picker" :onPick="e => emoji(s, e)" :onClose="_ => s.picker := false" />
-        </span>
-        <button class="ghost tb" title="メンション" @click='s.editor.v.foreach(_.insertText("@"))'>＠</button>
+        <EditorTools :editor="() => s.editor.v" attachTitle="ファイル・画像を添付（貼り付け・ドロップでも。画像は本文に埋め込みます）" />
         <button v-if="meetings" class="ghost tb" :title='"Web 会議を始める（" + AppNames.nameOf("skaka") + "）"' @click="meeting(s, props)"><span class="ico ico-video"></span></button>
         <label v-if="isThread(props)" class="also" :title='channelLabel(props) + " にも送信"'><input type="checkbox" v-model="s.also"><span class="also-t">{{ channelLabel(props) }} にも送信</span></label>
         <span class="grow"></span>
@@ -175,7 +167,6 @@ def channelLabel(props: Props): String = Store.channel(props.channelId).map(c =>
 /* 狭い欄（スレッド）では折り返す. 「にも送信」は下の段に置き、1 行に入らなければ省略する */
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem; padding: .25rem .4rem; border-top: 1px solid var(--line); }
 .tb { padding: .2rem .45rem; font-size: 1rem; }
-.pick-wrap { position: relative; }
 .also { font-size: .8rem; color: var(--muted); display: flex; gap: .3rem; align-items: center; margin: .1rem 0 0 .45rem; min-width: 0;
   order: 1; flex-basis: 100%; }
 .also input { flex: none; }
