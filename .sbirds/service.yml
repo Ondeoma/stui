@@ -3,8 +3,9 @@ needs: [postgres, pgroonga, s3]
 ha: true                # 複数台で動かせる（scripts/ha-up.sh で確かめている）
 wants: [smtp, clamav]
 links:                  # 連携して使う相手（相手も入れたときだけ張る）
-  skea: {scopes: [read]}
+  skea: {scopes: [read, write]}    # タスクの名前と、Todo からの起票
   skiwi: {scopes: [read]}
   skawau: {scopes: [read]}
   skaka: {scopes: [read, write]}   # 会議室を作る（LinkServiceRoutes）
   skorimako: {scopes: [read]}
+  skuaka: {scopes: [read, write]}  # Todo の期日を予定に入れる
