@@ -343,6 +343,23 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
     sql"update channel_member set last_read_seq = ${seq - 1} where channel_id = $channelId and user_id = $userId".update.run.void
   )
 
+  /**
+   * メンションの候補で上に出す人（近い順. 重なりは除く）。root を渡すと、そのスレッドで書いた人（親の投稿者も. 新しい順）。
+   * 続けて、チャンネルの最近の 300 件で書いた人（新しい順）。候補に出すかはメンバーの一覧で決まる。
+   */
+  def mentionNear(channelId: UUID, root: Option[UUID]): IO[List[UUID]] = tx(
+    sql"""select u from (
+            select author_id as u, 0 as g, max(seq) as s from message
+              where channel_id = $channelId and (id = $root or root_id = $root) and deleted_at is null and kind = 'user'
+              group by author_id
+            union all
+            select author_id, 1, max(seq) from (
+              select author_id, seq from message where channel_id = $channelId and deleted_at is null and kind = 'user'
+              order by seq desc limit 300) m
+              group by author_id
+          ) z where u is not null order by g, s desc""".query[UUID].to[List]
+  ).map(_.distinct)
+
   /** メンバーの一覧（無効な人は除く. IdP で止めた人は印を付けて残す. 画面はメンションの候補からだけ外す）。 */
   /** q を渡すと、名前かメールアドレスに q を含む人だけ（メンションの候補. メールアドレスは返さない）. */
   def members(channelId: UUID, q: Option[String] = None): IO[List[ChannelMemberDto]] = tx(

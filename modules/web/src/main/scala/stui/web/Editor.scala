@@ -230,7 +230,8 @@ object Editor {
              enterSubmit: Boolean = false,
              upload: Option[dom.File => Future[Option[AttachmentDto]]] = None,
              onArrowUp: Option[() => Unit] = None,
-             toolbar: Boolean = true): EditorHandle = {
+             toolbar: Boolean = true,
+             rootId: Option[UUID] = None): EditorHandle = {
     el.classList.add("sk-editor")
     val toolbarEl = this.el[dom.HTMLElement]("div", "sk-toolbar")
     val ctxBar = this.el[dom.HTMLElement]("div", "sk-toolbar sk-ctx")
@@ -248,10 +249,15 @@ object Editor {
     var ed: EditorJs = null
     // メンションの候補: 人と、まとめて届くグループ（「グループ・3人」のように出す）.
     // 人は、打った文字で名前かメールアドレスを部分一致で絞る（メールアドレスは画面に渡さず、サーバーで絞る）
+    // 上に出す人（スレッドで書いた人・チャンネルで最近書いた人. エディタごとに 1 度だけ読む）
+    lazy val near: Future[List[UUID]] =
+      channelId.fold(Future.successful(List.empty[UUID]))(c => Api.mentionNear(c, rootId).recover(_ => Nil))
     val mentions: js.Function1[String, js.Promise[js.Array[js.Object]]] = (q0: String) => {
       val q = q0.trim
       val ql = q.toLowerCase
-      val people = channelId.fold(Api.users(q))(Store.members(_, q))
+      val people = channelId.fold(Api.users(q))(Store.members(_, q)).zip(near).map((us, n) =>
+        sbirds.shared.MentionRank.sort(us, _.id, _.name, n, Store.me.v.map(_.id), q)
+      )
       val groups =
         channelId.fold(Future.successful(List.empty[MentionGroupDto]))(c => Store.mentionGroups(c).recover(_ => Nil))
       people.zip(groups).map {

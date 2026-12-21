@@ -128,7 +128,7 @@ def channelLabel(props: Props): String = Store.channel(props.channelId).map(c =>
   <div class="composer">
     <div class="typing" aria-live="polite">{{ typingNow(props) }}</div>
     <div v-for="d in s.draft.mapC(_.toList)" :class="boxClass(s)">
-      <RichEditor :placeholder="props.placeholder" :content="d" :channelId="Some(props.channelId)" :enterSubmit="true"
+      <RichEditor :placeholder="props.placeholder" :content="d" :channelId="Some(props.channelId)" :rootId="props.rootId" :enterSubmit="true"
         :upload="Some(upload(s, props))" :onArrowUp="Some(props.onEditLast)"
         :onReady="h => s.editor := Some(h)" :onSubmit="_ => send(s, props)" :onChange="j => changed(s, props, j)" />
       <div v-if="showFiles(s)" class="files">

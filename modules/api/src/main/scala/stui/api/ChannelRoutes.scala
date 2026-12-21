@@ -45,6 +45,7 @@ final class ChannelRoutes(channels: ChannelStore,
     case req @ POST -> Root / "api" / "channels" / UuidVar(id) / "read" => postChannelRead(req, id)
     case req @ POST -> Root / "api" / "channels" / UuidVar(id) / "unread" => postChannelUnread(req, id)
     case req @ GET -> Root / "api" / "channels" / UuidVar(id) / "mention-groups" => getChannelMentionGroups(req, id)
+    case req @ GET -> Root / "api" / "channels" / UuidVar(id) / "mention-near" => getChannelMentionNear(req, id)
     case req @ GET -> Root / "api" / "channels" / UuidVar(id) / "bookmarks" => getChannelBookmarks(req, id)
     case req @ POST -> Root / "api" / "channels" / UuidVar(id) / "bookmarks" => postChannelBookmarks(req, id)
     case req @ PUT -> Root / "api" / "channels" / UuidVar(id) / "bookmarks" / UuidVar(bid) =>
@@ -183,6 +184,15 @@ final class ChannelRoutes(channels: ChannelStore,
   private def postChannelUnread(req: Request[IO], id: UUID): IO[Response[IO]] =
     withChannel(req, id, Need.Member)((s, _) =>
       body[ReadReq](req)(r => channels.markUnread(id, s.user.id, r.seq) *> NoContent())
+    )
+
+  /** メンションの候補で上に出す人（root を渡すと、そのスレッドで書いた人を先に）。 */
+  private def getChannelMentionNear(req: Request[IO], id: UUID): IO[Response[IO]] =
+    withChannel(req, id, Need.Read)((_, _) =>
+      channels.mentionNear(
+        id,
+        param(req, "root").flatMap(s => scala.util.Try(UUID.fromString(s)).toOption)
+      ).flatMap(Ok(_))
     )
 
   private def getChannelMentionGroups(req: Request[IO], id: UUID): IO[Response[IO]] =

@@ -49,6 +49,8 @@ object Api extends sbirds.web.ApiBase {
   def openDm(users: List[UUID]): Future[ChannelDto] = post[ChannelDto]("/api/dms", OpenDmReq(users).asJson)
   def bookmarks(id: UUID): Future[List[BookmarkDto]] = get[List[BookmarkDto]](s"/api/channels/$id/bookmarks")
   def pins(id: UUID): Future[List[MessageDto]] = get[List[MessageDto]](s"/api/channels/$id/pins")
+  def mentionNear(id: UUID, root: Option[UUID]): Future[List[UUID]] =
+    get[List[UUID]](s"/api/channels/$id/mention-near" + query("root" -> root.map(_.toString)))
   def mentionGroups(id: UUID): Future[List[MentionGroupDto]] =
     get[List[MentionGroupDto]](s"/api/channels/$id/mention-groups")
 

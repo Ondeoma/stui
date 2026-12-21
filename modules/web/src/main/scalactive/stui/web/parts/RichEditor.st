@@ -8,10 +8,12 @@ import java.util.UUID
 import scala.concurrent.Future
 
 // リッチテキストエディタ（Tiptap）. onReady でエディタの操作（中身の取得など）を親に渡す.
+// rootId はスレッドの返信なら親（メンションの候補で、スレッドで書いた人を上に出す）.
 // enterSubmit なら Enter で送る（Shift+Enter で改行）. upload は貼り付けたファイルの受け取り（Some を返すと本文に埋め込む）.
 case class Props(content: Option[Json] = None,
                  placeholder: String = "",
                  channelId: Option[UUID] = None,
+                 rootId: Option[UUID] = None,
                  autofocus: Boolean = false,
                  enterSubmit: Boolean = false,
                  toolbar: Boolean = true,
@@ -29,7 +31,7 @@ def initState() = State()
 def mounted(s: State, props: Props): Unit =
   s.el.foreach { el =>
     val h = Editor.create(el, props.content, props.placeholder, props.channelId, () => props.onSubmit(()), props.autofocus, props.onChange,
-      props.enterSubmit, props.upload, props.onArrowUp, props.toolbar)
+      props.enterSubmit, props.upload, props.onArrowUp, props.toolbar, props.rootId)
     s.handle := Some(h)
     props.onReady(h)
   }
