@@ -12,8 +12,12 @@ case class Props(channelId: Option[UUID] = None, messageId: Option[UUID] = None,
                  mineOnly: Boolean = false, onClose: Unit => Unit = _ => (), onSaved: TodoDto => Unit = _ => ())
 
 case class State(target: RV[String], title: RV[String], note: RV[String], assignee: RV[String], due: RV[String], time: RV[String],
-                 notices: RV[List[String]], at: RV[String] = RV(""), members: RV[List[ChannelMemberDto]] = RV(Nil),
-                 touched: RV[Boolean] = RV(false), act: ActionState = useAction())
+                 notices: RV[List[String]], at: RV[String] = RV(""), people: RV[List[sbirds.web.Opt]] = RV(Nil),
+                 touched: RV[Boolean] = RV(false), act: ActionState = useAction()) {
+
+  /** 担当の候補（オートコンプリートに渡す. 描き直すたびに作ると欄が作り直されて入力が消えるので、1 回だけ作る）. */
+  lazy val peopleLive: CRV[List[sbirds.web.Opt]] = people.mapC(identity)
+}
 
 def initState(props: Props) = props.editing match {
   case Some(t) => State(RV(if (t.channel.isDefined) "channel" else "mine"), RV(t.title), RV(t.note), RV(t.assignee.fold("")(_.id.toString)),
@@ -22,7 +26,18 @@ def initState(props: Props) = props.editing match {
     RV(""), RV(""), RV(Nil))
 }
 
-def mounted(s: State, props: Props): Unit = channelId(s, props).foreach(c => Api.members(c).foreach(ms => s.members := ms.filterNot(_.user.bot)))
+def mounted(s: State, props: Props): Unit = searchMembers(s, props, "")
+
+/** 担当の候補（チャンネルのメンバーを名前で探す. 選んでいる人は候補から外れても名前を出せるように残す）. */
+def searchMembers(s: State, props: Props, q: String): Unit =
+  channelId(s, props).foreach(c => Api.members(c, Option(q.trim).filter(_.nonEmpty)).foreach { ms =>
+    val keep = s.people.v.filter(_.value == s.assignee.v) ++
+      props.editing.flatMap(_.assignee).filter(_.id.toString == s.assignee.v).map(opt).toList
+    s.people := (keep ++ ms.map(_.user).filterNot(_.bot).map(opt)).distinctBy(_.value)
+  })
+
+def opt(u: UserBrief): sbirds.web.Opt =
+  sbirds.web.Opt(u.id.toString, u.name, user = Some(sbirds.web.Person(u.id.toString, u.name, u.avatarUrl)))
 
 /** 担当者を選べるチャンネル（作るときは選んだ追加先、変えるときは Todo のチャンネル）. */
 def channelId(s: State, props: Props): Option[UUID] = props.editing.fold(props.channelId)(_.channel.map(_.id))
@@ -94,10 +109,8 @@ def noDue(s: State) = s.due.mapC(_.isEmpty)
       <label class="field">内容<input type="text" v-model="s.title" maxlength="300" placeholder="例: 見積もりを送る" autofocus></label>
       <div class="grid">
         <label v-if="isChannel(s)" class="field">担当
-          <select v-model="s.assignee">
-            <option value="">なし</option>
-            <option v-for="m in s.members" :key="m.user.id" :value="m.user.id.toString">{{ m.user.name }}</option>
-          </select></label>
+          <Combo :bind="Some(s.assignee)" :live="Some(s.peopleLive)" clearLabel="なし" placeholder="名前で探す…" :filter="false"
+            :onQuery="q => searchMembers(s, props, q)" /></label>
         <label class="field">期日<input type="date" v-model="s.due" @change="onDue(s)"></label>
         <label class="field">時刻（任意）<input type="time" v-model="s.time" :disabled="noDue(s)"></label>
       </div>
