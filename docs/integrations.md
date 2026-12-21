@@ -7,7 +7,7 @@ stui は兄弟のサービス（[skea](https://github.com/Ondeoma/skea)（タス
 | 向き | 使いみち | stui の役割 |
 |---|---|---|
 | 兄弟 → stui | 各種の通知（タスクの担当・Wiki の更新・予定のリマインド・メールの受信など）を stui の DM やチャンネルに送る。stui のメッセージのリンクに概要を出す | 認可サーバー（`/oauth/*`） |
-| stui → 兄弟 | メッセージに貼った skiwi のページ・skawau のファイル・skea のタスク・skorimako のトレースやアラートの URL に名前を出す。skaka に会議室をすぐ作る。Todo の期日を skuaka・Google カレンダーに入れ、skea で起票する | クライアント（`/api/integrations/{サービス}/*`） |
+| stui → 兄弟 | メッセージに貼った skiwi のページ・skawau のファイル・skea のタスク・skorimako のトレースやアラートの URL に名前を出す。skaka に会議室をすぐ作る。Todo の期日を skuaka に、Todo を Google ToDo リストに入れ、skea で起票する | クライアント（`/api/integrations/{サービス}/*`） |
 
 どちらも、トークンは「そのユーザー自身の権限」で発行されます。見られないものは見えません。
 
@@ -71,7 +71,7 @@ stui は兄弟のサービス（[skea](https://github.com/Ondeoma/skea)（タス
 | `SKAKA_URL`・`SKAKA_CLIENT_ID`・`SKAKA_CLIENT_SECRET` | skaka の会議室の作成 |
 | `SKORIMAKO_URL`・`SKORIMAKO_CLIENT_ID`・`SKORIMAKO_CLIENT_SECRET` | skorimako のトレース・アラート・ダッシュボードの名前と状態 |
 | `SKUAKA_URL`・`SKUAKA_CLIENT_ID`・`SKUAKA_CLIENT_SECRET` | Todo の期日を skuaka（カレンダー）に入れる |
-| `GOOGLE_CLIENT_ID`・`GOOGLE_CLIENT_SECRET` | Todo の期日を Google カレンダーに入れる（下の「Todo」） |
+| `GOOGLE_CLIENT_ID`・`GOOGLE_CLIENT_SECRET` | Todo を Google ToDo リストに入れる（下の「Todo」） |
 | `*_INTERNAL_URL` | サーバーから呼ぶ URL（省略時は `*_URL`。コンテナの中から呼ぶときなど） |
 
 相手のサービスの `OAUTH_CLIENTS` に stui を登録します。`redirectUri` は `{stui の URL}/api/integrations/{サービス}/callback`。
@@ -109,25 +109,38 @@ stui は本人のトークンで skaka の `POST /api/rooms` `{"name", "descript
 返ってきた会議室の URL を `props.meeting = {url, name, code}` 付きのメッセージとして投稿します（画面では「参加する」ボタンの付いたカード）。
 連携していなければ 409 を返し、画面は連携の画面へ案内します。
 
-### Todo（skuaka・Google カレンダー・skea）
+### Todo（skuaka・Google ToDo リスト・skea）
 
-メッセージの「⋯」→「Todo に追加」で、チャンネルの Todo（メンバーで共有）か自分の Todo を作ります。Todo の「⋯」から、期日の予定を自分のカレンダーに入れたり、skea で起票したりします。
+メッセージの「⋯」→「Todo に追加」で、チャンネルの Todo（メンバーで共有）か自分の Todo を作ります。Todo の「⋯」から、期日の予定を自分のカレンダー（skuaka）や Google ToDo リストに入れたり、skea で起票したりします。
 どれも本人が許可したトークンで、本人の権限で呼びます。連携していなければ 409（`STUI-4207`）、期限切れは `STUI-4208`、書き込みの許可が無ければ `STUI-4209` を返し、画面は個人設定へ案内します。
 
 | 操作 | stui の API | 相手の API |
 |---|---|---|
 | skuaka に入れる | `POST /api/todos/{id}/calendar/skuaka` | `GET /api/calendars`（自分のメインのカレンダー）→ `POST /api/events`（終日. 時刻があれば 30 分） |
-| Google カレンダーに入れる | `POST /api/todos/{id}/calendar/google` | `POST https://www.googleapis.com/calendar/v3/calendars/primary/events` |
-| 外す | `DELETE /api/todos/{id}/calendar/{skuaka・google}` | 予定を消す |
+| Google ToDo リストに入れる | `POST /api/todos/{id}/calendar/google` | `POST https://tasks.googleapis.com/tasks/v1/lists/@default/tasks`（既定のリスト「マイタスク」） |
+| 外す | `DELETE /api/todos/{id}/calendar/{skuaka・google}` | 予定・タスクを消す |
 | skea で起票 | `GET /api/todos/skea/projects`・`POST /api/todos/{id}/skea {projectId}` | `GET /api/projects`・`POST /api/projects/{id}/tasks {title, description, dueDate}` |
 
 個人設定の「Todo」で「期日を入れたら、カレンダーに自動で予定を入れる」にしている人（既定）は、自分の Todo と自分が担当のチャンネルの Todo に期日を入れたとき（作ったとき・後から入れたとき・担当になったとき）、
 連携しているカレンダーにすべて自動で予定を入れます（`todo_event.auto`）。担当が替わったら、前の担当のカレンダーに自動で入れた予定は消します。
 
 期日・題名・メモを変えると、入れた予定も直します（skuaka は今の予定の `version` を読んでから置き換え、Google は PATCH。期日を外したら消す）。Todo を消すと予定も消します。
+
+Google は、Google Chat の「ToDo に追加」と同じく **Google ToDo リストのタスク**を作ります。期日があるので、Google カレンダーにも予定ではなく「ToDo」として出ます。
+Tasks API の期日は日付だけ（時刻は捨てられる）なので、時刻のある Todo は、その日のタスクにして、時刻をメモに書きます。メモには stui の Todo への URL も入れます。
+stui で完了にする・戻すと、タスクも完了にする・戻します。
+
+Google の側で完了にした・戻した・消したことも stui に取り込みます。Tasks API には変わったことを知らせる仕組み（Webhook・watch）が無いので、stui から読みに行きます。
+- 5 分ごとに（1 ノードだけ. `todo-google-sync`）、タスクを入れている人ごとに、前に読んだ時刻（`todo_google_sync`）より後に変わったタスクだけを読みます（`updatedMin`. 時計のずれに備えて 1 分前から）。
+- Todo の一覧を開いたときも、その人の分をその場で読みます（同じ人は 30 秒に 1 回. 3 秒で諦めて、一覧は待たせません）。
+- 完了・未完了は、stui でそれより後に変えていなければ写します（Google の `updated` と Todo の `updated_at` を比べる）。写したら、ほかの人が入れたタスクも合わせます。
+- 写すのは、今もその Todo を変えられる人（個人の Todo は作った人、チャンネルの Todo はアーカイブしていないチャンネルのメンバー）のタスクだけです。
+- Google で消したタスクは、覚え（`todo_event`）だけ消します。Todo は残します。
+- 連携が切れた・許可が足りない人は、連携し直すまで飛ばします。
 起票したタスクの名前と状態（完了なら ✅）は、リンクの名前と同じ `POST /api/integrations/skea/titles` で読みます。
 
-Google カレンダーは兄弟のサービスと違い、アクセストークンが 1 時間で切れるので、許可のときに refresh token を受け取って保存し（`access_type=offline`・`prompt=consent`）、
+Google は兄弟のサービスと違い、アクセストークンが 1 時間で切れるので、許可のときに refresh token を受け取って保存し（`access_type=offline`・`prompt=consent`）、
 呼ぶときにアクセストークンに替えます（sbirds-lib の `sbirds.links.GoogleLink`）。Google Cloud で OAuth のクライアント（ウェブ アプリケーション）を作り、
-承認済みのリダイレクト URI に `{stui の URL}/api/integrations/google/callback`、スコープに `https://www.googleapis.com/auth/calendar.events` を登録します
+承認済みのリダイレクト URI に `{stui の URL}/api/integrations/google/callback`、スコープに `https://www.googleapis.com/auth/tasks` を登録し、Google Tasks API を有効にします
 （組織の中だけで使うなら、OAuth の同意画面のユーザーの種類を「内部」にすると審査が要りません）。
+前にカレンダー（`calendar.events`）で連携した人は、タスクを入れるときに「書き込みの許可がありません」と出るので、個人設定で連携し直します。

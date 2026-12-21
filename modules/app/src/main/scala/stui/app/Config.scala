@@ -63,8 +63,8 @@ object Config {
       rate <- sbirds.http.RateLimitConfig.fromEnv()
       // ボイスチャンネルの WebRTC（ICE_SERVERS・TURN_URLS・TURN_SECRET・TURN_TTL_HOURS）
       ice <- sbirds.http.IceConfig.fromEnv()
-      // Todo の期日を Google カレンダーに入れる（GOOGLE_CLIENT_ID・GOOGLE_CLIENT_SECRET. 2 つとも無ければ使わない）
-      google <- sbirds.links.GoogleConfig.fromEnv(sbirds.links.GoogleLink.CalendarScope)
+      // Todo を Google ToDo リストに入れる（期日があるので Google カレンダーの ToDo にも出る）（GOOGLE_CLIENT_ID・GOOGLE_CLIENT_SECRET. 2 つとも無ければ使わない）
+      google <- sbirds.links.GoogleConfig.fromEnv(sbirds.links.GoogleLink.TasksScope)
       tz <- opt("TIMEZONE").getOrElse(sbirds.http.TimeZones.Default) match {
         case z if scala.util.Try(java.time.ZoneId.of(z)).isSuccess => Right(z)
         case z => Left(s"TIMEZONE が正しくありません: $z（例: Asia/Tokyo）")

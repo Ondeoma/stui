@@ -59,11 +59,12 @@ final class TodoService(store: TodoStore,
 
   /** チャンネルの Todo（channelId があれば）か、自分の Todo（個人の Todo と、自分が担当のチャンネルの Todo）. */
   def list(s: AuthSession, channelId: Option[UUID], includeDone: Boolean): Res[List[TodoDto]] =
-    channelId match {
-      case Some(c) =>
-        access.channel(s, c, Need.Read).flatMap(_.traverse(_ => store.forChannel(s.user.id, c, includeDone)))
-      case None => store.mine(s.user.id, includeDone).map(Right(_))
-    }
+    pullGoogle(s.user.id) *>
+      (channelId match {
+        case Some(c) =>
+          access.channel(s, c, Need.Read).flatMap(_.traverse(_ => store.forChannel(s.user.id, c, includeDone)))
+        case None => store.mine(s.user.id, includeDone).map(Right(_))
+      })
 
   def get(s: AuthSession, id: UUID): Res[TodoDto] = visible(s, id, Need.Read).flatMap(_ => dto(s, id)).value
 
@@ -106,7 +107,8 @@ final class TodoService(store: TodoStore,
           )
       }
       specs <- p.notices.traverse(specsOf)
-      next = cur.copy(title = title, note = note, assigneeId = assignee, dueDate = due, dueTime = time)
+      doneAt = p.done.fold(cur.doneAt)(d => if d then cur.doneAt.orElse(Some(java.time.Instant.now())) else None)
+      next = cur.copy(title = title, note = note, assigneeId = assignee, dueDate = due, dueTime = time, doneAt = doneAt)
       timing = due != cur.dueDate || time != cur.dueTime || next.recipient != cur.recipient
       ns <- EitherT.liftF(
         if specs.isDefined || timing then
@@ -122,7 +124,10 @@ final class TodoService(store: TodoStore,
           // 担当が替わったら、前の担当のカレンダーに自動で入れた予定を消し、新しい担当のカレンダーに入れる
           IO.whenA(next.recipient != cur.recipient)(removeEvents(store.autoEvents(id, cur.recipient))) *>
             // 残った予定を直す（連携先に届かなくても Todo の変更は止めない. 待たない）
-            IO.whenA(timing || title != cur.title || note != cur.note)(syncEvents(next).start.void) *>
+            // （Google ToDo リストのタスクは完了も合わせる）
+            IO.whenA(timing || title != cur.title || note != cur.note || doneAt.isDefined != cur.doneAt.isDefined)(
+              syncEvents(next).start.void
+            ) *>
             IO.whenA(cur.dueDate.isEmpty || next.recipient != cur.recipient)(autoAdd(next))
       )
       d <- dto(s, id)
@@ -317,4 +322,80 @@ final class TodoService(store: TodoStore,
   def fireDue: IO[Int] = store.processDueNotices(50)(fire)
 
   def noticeLoop: IO[Nothing] = Periodic.run(15.seconds, 20.seconds, ErrorCode.TodoNoticeWorkerFailed)(fireDue)
+
+  // ---------------------------------------------------------------- Google ToDo リストの状態の取り込み
+
+  /**
+   * Google ToDo リストで完了にした・戻した・消したことを、5 分ごとに取り込む（1 ノードだけ）.
+   * Tasks API には変わったことを知らせる仕組みが無いので読みに行く（変わったタスクだけ. 一覧を開いたときもその人の分を読む）.
+   */
+  def googleSyncLoop(lock: JobLock): IO[Nothing] =
+    Periodic.run(1.minute, 5.minutes, ErrorCode.TodoGoogleSyncFailed)(
+      lock.exclusive("todo-google-sync", 4.minutes)(syncGoogle)
+    )
+
+  /** 一覧を開いた人の Google ToDo リストを、その場で取り込む（同じ人は 30 秒に 1 回. 3 秒で諦めて、一覧は止めない）. */
+  private val pulledAt = new java.util.concurrent.ConcurrentHashMap[UUID, java.lang.Long]()
+
+  private def pullGoogle(uid: UUID): IO[Unit] =
+    IO.whenA(links.googleEnabled)(IO.realTime.flatMap(now => IO(claim(uid, now.toMillis))).flatMap(ok =>
+      IO.whenA(ok)(syncGoogleOf(uid).timeout(3.seconds).handleError(_ => ()))
+    ))
+
+  /** 前に取り込んでから 30 秒たっていれば、今を記して true. */
+  private def claim(uid: UUID, now: Long): Boolean = {
+    var ok = false
+    pulledAt.compute(
+      uid,
+      (_, prev) =>
+        if prev == null || now - prev >= 30000 then { ok = true; now }
+        else prev
+    )
+    ok
+  }
+
+  /** Google ToDo リストにタスクを入れている人ごとに取り込む（一人の失敗でほかを止めない）. */
+  def syncGoogle: IO[Unit] =
+    IO.whenA(links.googleEnabled)(store.googleUsers.flatMap(_.traverse_(u =>
+      syncGoogleOf(u).handleErrorWith(e =>
+        sbirds.observe.Log.report(ErrorCode.TodoGoogleSyncFailed, s"Google ToDo リストを読めませんでした: user=$u", e)
+      )
+    )))
+
+  /**
+   * その人の Google ToDo リストで、前に読んだ時刻より後に変わったタスクを読み、完了・未完了を Todo に写す
+   * （stui でそれより後に変えていれば写さない. 写したら、ほかの人が入れたタスクも合わせる）. 消したタスクは、覚えだけ消す.
+   * 連携が切れた・許可が足りない人は、連携し直すまで飛ばす. 時計のずれと書き込みの遅れに備えて、1 分前から読む.
+   */
+  private def syncGoogleOf(uid: UUID): IO[Unit] =
+    for {
+      now <- IO.realTimeInstant
+      since <- store.googleSince(uid)
+      r <- links.googleChanges(uid, since.map(_.minusSeconds(60)))
+      _ <- r.traverse_ { ts =>
+        store.googleEvents(uid).flatMap { es =>
+          val byTask = es.map(e => e.eventId -> e).toMap
+          ts.flatMap(t => byTask.get(t.id).map(_ -> t)).traverse_ { (e, t) =>
+            if t.deleted then store.deleteEvent(e.todoId, uid, TodoCalendar.Google)
+            else
+              store.row(e.todoId).flatMap(_.traverse_(row =>
+                canEdit(uid, row).ifM(
+                  store.setDoneFrom(row.id, t.completed, uid, t.updated).ifM(
+                    store.row(row.id).flatMap(_.traverse_(syncEvents)),
+                    IO.unit
+                  ),
+                  IO.unit
+                )
+              ))
+          } *> store.googleSynced(uid, now)
+        }
+      }
+    } yield ()
+
+  /** 画面の外から完了にしてよいか（個人の Todo は作った人. チャンネルの Todo は、アーカイブしていないチャンネルのメンバー）. */
+  private def canEdit(uid: UUID, t: TodoRow): IO[Boolean] =
+    t.channelId match {
+      case None => IO.pure(t.ownerId == uid)
+      case Some(c) => channels.access(c, uid).map(_.exists((ch, m) => !ch.archived && m.isDefined))
+    }
 }

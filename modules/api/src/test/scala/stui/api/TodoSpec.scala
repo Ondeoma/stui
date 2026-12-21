@@ -39,7 +39,7 @@ class TodoSpec extends ApiDbSuite {
   }
 
   /** 偽の skuaka・skea・Google. 受けた要求（メソッド パス 本文）を覚える. skea の起票は writeOk のときだけ通す. */
-  private def fake(seen: Ref[IO, List[String]], writeOk: Ref[IO, Boolean]) =
+  private def fake(seen: Ref[IO, List[String]], writeOk: Ref[IO, Boolean], gtasks: Ref[IO, Json]) =
     Client.fromHttpApp(HttpRoutes.of[IO] {
       case r @ GET -> Root / "skuaka" / "api" / "calendars" if bearer(r, "sk") =>
         Ok(Json.arr(
@@ -63,13 +63,15 @@ class TodoSpec extends ApiDbSuite {
         ))
       case r @ PUT -> Root / "skuaka" / "api" / "events" / _ if bearer(r, "sk") =>
         r.as[Json].flatMap(j => seen.update(_ :+ s"skuaka PUT ${j.noSpaces}") *> Ok(Json.obj()))
-      case r @ POST -> Root / "google" / "calendars" / "primary" / "events" if bearer(r, "g-acc") =>
+      case r @ POST -> Root / "google" / "lists" / "@default" / "tasks" if bearer(r, "g-acc") =>
         r.as[Json].flatMap(j =>
           seen.update(_ :+ s"google POST ${j.noSpaces}") *>
-            Ok(Json.obj("id" -> "gev1".asJson, "htmlLink" -> "https://calendar.google.com/event?eid=1".asJson))
+            Ok(Json.obj("id" -> "gev1".asJson, "webViewLink" -> "https://tasks.google.com/task/gev1".asJson))
         )
-      case r @ PATCH -> Root / "google" / "calendars" / "primary" / "events" / "gev1" if bearer(r, "g-acc") =>
+      case r @ PATCH -> Root / "google" / "lists" / "@default" / "tasks" / "gev1" if bearer(r, "g-acc") =>
         r.as[Json].flatMap(j => seen.update(_ :+ s"google PATCH ${j.noSpaces}") *> Ok(Json.obj("id" -> "gev1".asJson)))
+      case r @ GET -> Root / "google" / "lists" / "@default" / "tasks" if bearer(r, "g-acc") =>
+        seen.update(_ :+ s"google GET ${r.uri.query.renderString}") *> gtasks.get.flatMap(Ok(_))
       case r @ POST -> Root / "google" / "token" =>
         Ok(Json.obj("access_token" -> "g-acc".asJson, "expires_in" -> 3600.asJson))
       case r @ GET -> Root / "skea" / "api" / "projects" if bearer(r, "se") =>
@@ -112,7 +114,8 @@ class TodoSpec extends ApiDbSuite {
       for {
         seen <- Ref.of[IO, List[String]](Nil)
         writeOk <- Ref.of[IO, Boolean](true)
-        http = fake(seen, writeOk)
+        gtasks <- Ref.of[IO, Json](Json.obj())
+        http = fake(seen, writeOk, gtasks)
         tokens = new IntegrationTokenStore(xa)
         links = Map(
           "skuaka" -> new LinkClient(
@@ -132,7 +135,7 @@ class TodoSpec extends ApiDbSuite {
           GoogleConfig(
             "gc",
             "gs",
-            GoogleLink.CalendarScope,
+            GoogleLink.TasksScope,
             "https://g.test/auth",
             "http://x/google/token",
             "http://x/google/revoke"
@@ -253,7 +256,7 @@ class TodoSpec extends ApiDbSuite {
         _ = assertEquals(
           gg._2.as[TodoDto].toOption.get.events,
           List(
-            TodoEventDto("google", Some("https://calendar.google.com/event?eid=1")),
+            TodoEventDto("google", Some("https://tasks.google.com/task/gev1")),
             TodoEventDto("skuaka", Some("https://cal.test"))
           )
         )
@@ -265,8 +268,15 @@ class TodoSpec extends ApiDbSuite {
           x.startsWith("skuaka POST") && x.contains("\"calendarId\":\"00000000-0000-0000-0000-0000000000c1\"") &&
             x.contains("\"allDay\":false")
         ))
-        _ = assert(s1.exists(x => x.startsWith("google POST") && x.contains("\"dateTime\":\"2099-12-24T05:00:00Z\"")))
-        // 題名を変えると Google の予定も直す（待たないので少し待つ）
+        // Google ToDo リストのタスクは期日の日付だけ. 時刻はメモに書く
+        _ = assert(
+          s1.exists(x =>
+            x.startsWith("google POST") && x.contains("\"due\":\"2099-12-24T00:00:00.000Z\"") &&
+              x.contains("期日の時刻: 14:00") && x.contains("\"status\":\"needsAction\"")
+          ),
+          s1.toString
+        )
+        // 題名を変えると Google のタスクも直す（待たないので少し待つ）
         _ <- todo(PATCH, s"/api/todos/${t.id}", Some(TodoPatch(title = Some("見積もりを送る")).asJson), a)
         _ <- IO.sleep(scala.concurrent.duration.DurationInt(300).millis)
         s2 <- seen.get
@@ -275,6 +285,42 @@ class TodoSpec extends ApiDbSuite {
           s2.exists(x => x.startsWith("skuaka PUT") && x.contains("見積もりを送る") && x.contains("\"version\":3")),
           s2.toString
         )
+        // 完了にすると Google のタスクも完了にする
+        _ <- todo(PATCH, s"/api/todos/${t.id}", Some(TodoPatch(done = Some(true)).asJson), a)
+        _ <- IO.sleep(scala.concurrent.duration.DurationInt(300).millis)
+        s3 <- seen.get
+        _ = assert(s3.exists(x => x.startsWith("google PATCH") && x.contains("\"status\":\"completed\"")), s3.toString)
+        _ <- todo(PATCH, s"/api/todos/${t.id}", Some(TodoPatch(done = Some(false)).asJson), a)
+        // Google ToDo リストで完了にしたことを取り込む. 戻したことも取り込む. stui で後から変えたものは写さない
+        task = (status: String, at: Instant, deleted: Boolean) =>
+          gtasks.set(Json.obj("items" -> Json.arr(Json.obj(
+            "id" -> "gev1".asJson,
+            "status" -> status.asJson,
+            "deleted" -> deleted.asJson,
+            "updated" -> at.toString.asJson
+          ))))
+        isDone = () => todo(GET, s"/api/todos/${t.id}", None, a).map(_._2.as[TodoDto].toOption.get.done)
+        _ <- IO.sleep(scala.concurrent.duration.DurationInt(20).millis)
+        _ <- task("completed", Instant.now(), false)
+        _ <- svc.syncGoogle
+        d1 <- isDone()
+        _ = assert(d1)
+        _ <- task("needsAction", Instant.now().minusSeconds(3600), false) // stui で完了にした後の古い状態
+        _ <- svc.syncGoogle
+        d2 <- isDone()
+        _ = assert(d2)
+        _ <- IO.sleep(scala.concurrent.duration.DurationInt(20).millis)
+        _ <- task("needsAction", Instant.now(), false)
+        _ <- svc.syncGoogle
+        d3 <- isDone()
+        _ = assert(!d3)
+        sg <- seen.get
+        _ = assert(sg.exists(x => x.startsWith("google GET") && x.contains("updatedMin=")), sg.toString)
+        // Google で消したタスクは、覚えだけ消す（Todo は残す）
+        _ <- task("needsAction", Instant.now(), true)
+        _ <- svc.syncGoogle
+        afterDel <- todo(GET, s"/api/todos/${t.id}", None, a)
+        _ = assertEquals(afterDel._2.as[TodoDto].toOption.get.events.map(_.provider), List("skuaka"))
         // skea: アーカイブしたプロジェクトは出さない. 書き込みの許可が無ければ 403 の文言. 起票は 1 回だけ
         ps <- todo(GET, "/api/todos/skea/projects", None, a)
         _ = assertEquals(ps._2.as[List[SkeaProjectDto]].toOption.get.map(_.key), List("OPS"))
@@ -368,7 +414,8 @@ class TodoSpec extends ApiDbSuite {
       for {
         seen <- Ref.of[IO, List[String]](Nil)
         writeOk <- Ref.of[IO, Boolean](true)
-        http = fake(seen, writeOk)
+        gtasks <- Ref.of[IO, Json](Json.obj())
+        http = fake(seen, writeOk, gtasks)
         tokens = new IntegrationTokenStore(xa)
         links = Map(
           "skuaka" -> new LinkClient(
@@ -382,7 +429,7 @@ class TodoSpec extends ApiDbSuite {
           GoogleConfig(
             "gc",
             "gs",
-            GoogleLink.CalendarScope,
+            GoogleLink.TasksScope,
             "https://g.test/auth",
             "http://x/google/token",
             "http://x/google/revoke"

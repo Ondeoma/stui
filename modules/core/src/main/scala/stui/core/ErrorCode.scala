@@ -157,4 +157,5 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case VoiceSignalFeedFailed extends ErrorCode("STUI-9115", 500, "ボイスチャンネルの接続の情報の配信に失敗しました")
   case PresenceFeedFailed extends ErrorCode("STUI-9116", 500, "オンライン・入力中の印の配信に失敗しました")
   case TodoNoticeWorkerFailed extends ErrorCode("STUI-9117", 500, "Todo の期日の通知の処理に失敗しました")
+  case TodoGoogleSyncFailed extends ErrorCode("STUI-9118", 500, "Google ToDo リストのタスクの状態の取り込みに失敗しました")
 }

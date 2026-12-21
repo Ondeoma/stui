@@ -73,9 +73,9 @@ final class LinkServiceRoutes(store: IntegrationTokenStore,
           )
         )
       ).flatMap(ls =>
-        // Google（カレンダー）は Todo の期日を入れる先
+        // Google（ToDo リスト）は Todo を入れる先
         google.traverse(g =>
-          g.connected(s.user.id).map(LinkServiceDto(GoogleProvider, "Google カレンダー", "https://calendar.google.com", _))
+          g.connected(s.user.id).map(LinkServiceDto(GoogleProvider, "Google ToDo リスト", "https://tasks.google.com", _))
         ).map(ls ++ _)
       ).flatMap(Ok(_))
     )

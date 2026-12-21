@@ -69,7 +69,7 @@ object TodoCalendar {
   val all: List[String] = List(Skuaka, Google)
   def label(p: String): String = p match {
     case Skuaka => "skuaka"
-    case Google => "Google カレンダー"
+    case Google => "Google ToDo リスト"
     case _ => p
   }
 }

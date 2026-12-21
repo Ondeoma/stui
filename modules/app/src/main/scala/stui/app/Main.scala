@@ -121,6 +121,7 @@ object Main extends IOApp.Simple {
           sched.reminderLoop,
           sched.scheduledLoop,
           todos.noticeLoop,
+          todos.googleSyncLoop(lock),
           feed.loop,
           feed.signalLoop(voiceStore),
           feed.presenceLoop(presence),

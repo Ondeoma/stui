@@ -16,14 +16,18 @@ import stui.shared.*
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
+/** Google ToDo リストのタスクの今の状態（取り込みに使う）. updated は最後に変わった時刻. */
+final case class GoogleTaskState(id: String, completed: Boolean, deleted: Boolean, updated: java.time.Instant)
+
 /**
- * Todo から連携先を呼ぶ所: 期日の予定を自分のカレンダー（skuaka・Google カレンダー）に作る・直す・消す、skea で起票する.
+ * Todo から連携先を呼ぶ所: 期日の予定を自分のカレンダー（skuaka）に、タスクを Google ToDo リストに作る・直す・消す、skea で起票する.
+ * Google ToDo リストのタスクは、期日があるので Google カレンダーの「ToDo」に出る（Google Chat で作った ToDo と同じ）.
  * どれも本人が OAuth で許可したトークンで、本人の権限で呼ぶ.
  */
 final class TodoLinks(links: Map[String, LinkClient],
                       google: Option[GoogleLink],
                       publicUrl: String,
-                      googleApi: String = "https://www.googleapis.com/calendar/v3") {
+                      googleApi: String = "https://tasks.googleapis.com/tasks/v1") {
 
   private def skuaka = links.get(TodoCalendar.Skuaka)
   private def skea = links.get("skea")
@@ -41,19 +45,19 @@ final class TodoLinks(links: Map[String, LinkClient],
 
   // ---------------------------------------------------------------- カレンダー
 
-  /** 期日の予定を作る（作った予定の ID と、開く URL）. */
+  /** 期日の予定（Google はタスク）を作る（作った ID と、開く URL）. */
   def addEvent(uid: UUID, provider: String, t: TodoRow, tz: String): Res[(String, Option[String])] =
     t.dueDate match {
       case None => IO.pure(Left(AppError(ErrorCode.TodoDueRequired)))
       case Some(_) =>
         provider match {
           case TodoCalendar.Skuaka => skuaka.fold(notConfigured(provider))(addSkuaka(_, uid, t, tz))
-          case TodoCalendar.Google => google.fold(notConfigured(provider))(addGoogle(_, uid, t, tz))
+          case TodoCalendar.Google => google.fold(notConfigured(provider))(addGoogle(_, uid, t))
           case _ => notConfigured(provider)
         }
     }
 
-  /** 期日・題名が変わったら予定も直す（届かなくても Todo の変更は止めない. 期日を外したら予定は消す）. */
+  /** 期日・題名・完了が変わったら予定も直す（届かなくても Todo の変更は止めない. 期日を外したら予定は消す）. */
   def syncEvent(e: TodoEventRow, t: TodoRow, tz: String): IO[Unit] =
     if t.dueDate.isEmpty then deleteEvent(e)
     else
@@ -62,7 +66,7 @@ final class TodoLinks(links: Map[String, LinkClient],
         case TodoCalendar.Google => google.traverse_(g =>
             g.call(
               e.userId,
-              googleReq(Method.PATCH, s"/calendars/primary/events/${enc(e.eventId)}", Some(googleBody(t, tz)))
+              googleReq(Method.PATCH, taskPath(e.eventId), Some(googleBody(t)))
             )(_ => IO.unit).void
           )
         case _ => IO.unit
@@ -79,7 +83,7 @@ final class TodoLinks(links: Map[String, LinkClient],
         )
       case TodoCalendar.Google =>
         google.traverse_(g =>
-          g.call(e.userId, googleReq(Method.DELETE, s"/calendars/primary/events/${enc(e.eventId)}", None))(_ =>
+          g.call(e.userId, googleReq(Method.DELETE, taskPath(e.eventId), None))(_ =>
             IO.unit
           ).void
         )
@@ -156,27 +160,78 @@ final class TodoLinks(links: Map[String, LinkClient],
       case _ => (true, "", "")
     }
 
-  private def addGoogle(g: GoogleLink, uid: UUID, t: TodoRow, tz: String): Res[(String, Option[String])] =
-    g.call(uid, googleReq(Method.POST, "/calendars/primary/events", Some(googleBody(t, tz))))(_.as[Json]).map(
+  /** 既定のリスト（「マイタスク」）にタスクを作る. */
+  private def addGoogle(g: GoogleLink, uid: UUID, t: TodoRow): Res[(String, Option[String])] =
+    g.call(uid, googleReq(Method.POST, "/lists/@default/tasks", Some(googleBody(t))))(_.as[Json]).map(
       _.leftMap(failure(TodoCalendar.Google, _)).flatMap(j =>
-        j.hcursor.get[String]("id").leftMap(_ => AppError(ErrorCode.TodoLinkFailed, "Google カレンダーの応答を読めませんでした"))
-          .map(_ -> j.hcursor.get[String]("htmlLink").toOption.filter(_.startsWith("https://")))
+        j.hcursor.get[String]("id").leftMap(_ => AppError(ErrorCode.TodoLinkFailed, "Google ToDo リストの応答を読めませんでした"))
+          .map(_ -> j.hcursor.get[String]("webViewLink").toOption.filter(_.startsWith("https://")))
       )
     )
 
-  /** Google カレンダーの予定（終日の終わりの日は含まない次の日）. */
-  private def googleBody(t: TodoRow, tz: String): Json = {
-    def at(d: java.time.LocalDate) = Json.obj("date" -> d.toString.asJson)
-    val (start, end) = (t.dueDate, t.dueTime) match {
-      case (Some(d), Some(time)) =>
-        val s = TodoTime.dueStart(d, Some(time), Op.zone(tz))
-        def dt(i: java.time.Instant) = Json.obj("dateTime" -> i.toString.asJson, "timeZone" -> tz.asJson)
-        (dt(s), dt(s.plus(30, ChronoUnit.MINUTES)))
-      case (Some(d), None) => (at(d), at(d.plusDays(1)))
-      case _ => (Json.obj(), Json.obj())
-    }
-    Json.obj("summary" -> t.title.asJson, "description" -> details(t).asJson, "start" -> start, "end" -> end)
+  private def taskPath(id: String): String = s"/lists/@default/tasks/${enc(id)}"
+
+  /**
+   * Google ToDo リストのタスク. 期日は日付だけ（API は時刻を捨てる）なので、時刻はメモに書く.
+   * 完了に戻したときは completed も消す.
+   */
+  private def googleBody(t: TodoRow): Json = {
+    val time = t.dueTime.map(x => s"期日の時刻: $x")
+    val notes = List(time, Some(details(t))).flatten.mkString("\n\n")
+    Json.obj(
+      "title" -> t.title.take(1024).asJson,
+      "notes" -> notes.take(8192).asJson,
+      "due" -> t.dueDate.map(d => s"${d}T00:00:00.000Z").asJson,
+      "status" -> (if t.doneAt.isDefined then "completed" else "needsAction").asJson,
+      "completed" -> t.doneAt.map(_.toString).asJson
+    )
   }
+
+  def googleEnabled: Boolean = google.isDefined
+
+  /**
+   * Google ToDo リストの既定のリストで、since より後に変わったタスク（完了・削除を含む. ページをたどる）.
+   * 連携していない・許可が足りないなどは Left.
+   */
+  def googleChanges(uid: UUID, since: Option[java.time.Instant]): IO[Either[LinkFailure, List[GoogleTaskState]]] =
+    google.fold(IO.pure(Right(Nil): Either[LinkFailure, List[GoogleTaskState]])) { g =>
+      def page(token: Option[String],
+               n: Int,
+               acc: List[GoogleTaskState]): IO[Either[LinkFailure, List[GoogleTaskState]]] = {
+        val q = List(
+          "showCompleted" -> "true",
+          "showHidden" -> "true",
+          "showDeleted" -> "true",
+          "maxResults" -> "100"
+        ) ++ since.map(s => "updatedMin" -> s.toString) ++ token.map("pageToken" -> _)
+        val path = "/lists/@default/tasks?" + q.map((k, v) => s"$k=${enc(v)}").mkString("&")
+        g.call(uid, googleReq(Method.GET, path, None))(_.as[Json]).flatMap {
+          case Left(f) => IO.pure(Left(f))
+          case Right(j) =>
+            val items = j.hcursor.downField("items").focus.flatMap(_.asArray).toList.flatten.flatMap { t =>
+              val c = t.hcursor
+              (
+                c.get[String]("id").toOption,
+                c.get[String]("updated").toOption.flatMap(u => scala.util.Try(java.time.Instant.parse(u)).toOption)
+              )
+                .mapN((id, up) =>
+                  GoogleTaskState(
+                    id,
+                    c.get[String]("status").toOption.contains("completed"),
+                    c.get[Boolean]("deleted").getOrElse(false),
+                    up
+                  )
+                )
+            }
+            val all = acc ++ items
+            j.hcursor.get[String]("nextPageToken").toOption.filter(_ => n < 20) match {
+              case Some(next) => page(Some(next), n + 1, all)
+              case None => IO.pure(Right(all))
+            }
+        }
+      }
+      page(None, 1, Nil)
+    }
 
   private def googleReq(m: Method, path: String, body: Option[Json]): Request[IO] = {
     val r = Request[IO](m, Uri.unsafeFromString(googleApi + path)).putHeaders(Accept(MediaType.application.json))

@@ -20,7 +20,7 @@ def done(s: State, props: Props): Unit =
 
 def remove(s: State, props: Props): Unit = {
   s.menu := false
-  Dialog.confirm(s"Todo「${props.t.title}」を削除しますか？" + (if (props.t.events.nonEmpty) "（カレンダーに入れた予定も消します）" else ""), "削除する") {
+  Dialog.confirm(s"Todo「${props.t.title}」を削除しますか？" + (if (props.t.events.nonEmpty) "（カレンダー・ToDo リストに入れたものも消します）" else ""), "削除する") {
     Toasts.report(Api.deleteTodo(props.t.id)) { _ => Store.changed(); props.onRemoved(props.t.id) }
   }
 }
@@ -66,7 +66,7 @@ def openMsg(m: MessageRefDto): Unit = Router.go(s"/m/${m.id}")
 def calendars(props: Props): List[String] =
   TodoCalendar.all.filter(p => props.links.exists(l => (if (p == TodoCalendar.Skuaka) l.skuaka else l.google).isDefined))
 def canFile(props: Props): Boolean = props.t.skeaKey.isEmpty && props.links.exists(_.skea.isDefined)
-def calIcon(p: String): String = if (p == TodoCalendar.Google) "🗓" else "📅"
+def calIcon(p: String): String = if (p == TodoCalendar.Google) "☑️" else "📅"
 </script>
 
 <template>

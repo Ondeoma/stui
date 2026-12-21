@@ -75,7 +75,7 @@ def what(p: String): String = {
     case "skawau"    => s"メッセージに貼った $n のファイル・フォルダの URL に、あなたの $n の権限でファイル名を表示します"
     case "skea"      => s"メッセージに貼った $n のタスクの URL に、あなたの $n の権限でタスクのタイトルと状態を表示します。Todo からすぐに起票もできます"
     case "skuaka"    => s"Todo の期日を、あなたの $n のカレンダーに予定として入れます"
-    case "google"    => "Todo の期日を、あなたの Google カレンダーに予定として入れます"
+    case "google"    => "Todo を、あなたの Google ToDo リストにタスクとして入れます（期日があるので Google カレンダーの ToDo にも出ます）"
     case "skaka"     => s"チャンネル・DM の入力欄のカメラのボタンで、あなたとして $n に会議室を作り、その場に案内を投稿できます"
     case "skorimako" => s"メッセージに貼った $n のトレース・アラート・ダッシュボードの URL に、あなたの $n の権限で名前と状態を表示します"
     case _           => s"メッセージに貼った $n のページの URL に、あなたの $n の権限でページのタイトルを表示します"
@@ -88,7 +88,7 @@ def setTodoCal(s: State, on: Boolean): Unit = {
   Toasts.report(Api.put[UiPrefsDto]("/api/me/ui-prefs", UiPrefsReq(todoCalendar = Some(on)).asJson))(_ => Toasts.show("保存しました"))
 }
 def calendarNames(s: State) = s.todoLinks.mapC(_.toList.flatMap(l =>
-  List(l.skuaka.map(_ => AppNames.nameOf("skuaka")), l.google.map(_ => "Google カレンダー")).flatten).mkString("・"))
+  List(l.skuaka.map(_ => AppNames.nameOf("skuaka")), l.google.map(_ => "Google ToDo リスト")).flatten).mkString("・"))
 def hasCalendar(s: State) = calendarNames(s).mapC(_.nonEmpty)
 
 def setWhileViewing(s: State, on: Boolean): Unit = {

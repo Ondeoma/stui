@@ -190,6 +190,45 @@ final class TodoStore(xa: Transactor[IO], messages: MessageStore) extends TxStor
   def deleteEvent(todoId: UUID, user: UUID, provider: String): IO[Unit] =
     tx(sql"delete from todo_event where todo_id = $todoId and user_id = $user and provider = $provider".update.run.void)
 
+  // ---------------------------------------------------------------- Google ToDo リストの状態の取り込み
+
+  /** Google ToDo リストにタスクを入れている利用者（止められた人を除く）. */
+  def googleUsers: IO[List[UUID]] =
+    tx(sql"""select distinct e.user_id from todo_event e join app_user u on u.id = e.user_id
+             where e.provider = ${TodoCalendar.Google} and not u.disabled""".query[UUID].to[List])
+
+  /** その人が Google ToDo リストに入れたタスク. */
+  def googleEvents(user: UUID): IO[List[TodoEventRow]] =
+    tx(sql"""select todo_id, user_id, provider, event_id from todo_event
+             where user_id = $user and provider = ${TodoCalendar.Google}""".query[TodoEventRow].to[List])
+
+  /** 前に取り込んだ時刻（初めてなら、いちばん古いタスクを入れた時刻）. */
+  def googleSince(user: UUID): IO[Option[Instant]] =
+    tx(sql"""select coalesce(
+               (select synced_at from todo_google_sync where user_id = $user),
+               (select min(created_at) from todo_event where user_id = $user and provider = ${TodoCalendar.Google}))"""
+      .query[Option[Instant]].unique)
+
+  def googleSynced(user: UUID, at: Instant): IO[Unit] =
+    tx(sql"""insert into todo_google_sync (user_id, synced_at) values ($user, $at)
+             on conflict (user_id) do update set synced_at = excluded.synced_at""".update.run.void)
+
+  /**
+   * 連携先で完了にした・戻したことを写す（今と違い、stui でそれより後に変えていなければ）. 変えたら true.
+   * 変えたら、チャンネルのメンバーの画面に知らせる.
+   */
+  def setDoneFrom(todoId: UUID, done: Boolean, actor: UUID, at: Instant): IO[Boolean] = tx {
+    val set =
+      if done then fr"done_at = $at, done_by = $actor"
+      else fr"done_at = null, done_by = null"
+    (fr"update todo set" ++ set ++ fr""", updated_at = now()
+          where id = $todoId and updated_at < $at and (done_at is not null) <> $done
+          returning channel_id""").query[Option[UUID]].option.flatMap {
+      case Some(ch) => changedC(ch, actor).as(true)
+      case None => false.pure[ConnectionIO]
+    }
+  }
+
   // ---------------------------------------------------------------- 期日の通知
 
   /** 時刻になった通知を1件ずつ処理する（SKIP LOCKED. 失敗しても1回で終える. 完了した Todo の通知は送らない）. */
