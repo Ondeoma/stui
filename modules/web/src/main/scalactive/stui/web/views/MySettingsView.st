@@ -24,7 +24,10 @@ case class State(name: RV[String] = RV(""),
                  created: RV[Option[String]] = RV(None),
                  error: RV[String] = RV(""),
                  upload: ActionState,
-                 links: RV[List[LinkServiceDto]] = RV(Nil))
+                 links: RV[List[LinkServiceDto]] = RV(Nil),
+                 // Todo の期日を、連携しているカレンダーに自動で入れるか（todoLinks は設定されている連携先）
+                 todoCal: RV[Boolean] = RV(true),
+                 todoLinks: RV[Option[TodoLinksDto]] = RV(None))
 
 def initState() = State(upload = useAction())
 
@@ -41,6 +44,8 @@ def mounted(s: State): Unit = {
   sbirds.web.Pwa.openMode().foreach(s.openMode := _)
   loadKeys(s)
   loadLinks(s)
+  Api.get[UiPrefsDto]("/api/me/ui-prefs").foreach(p => s.todoCal := p.todoCalendar)
+  Api.todoLinks().foreach(l => s.todoLinks := Some(l))
   // 連携の許可画面から戻ったとき（?integration=skiwi&result=connected）
   val q = Router.query.v
   q.get("integration").foreach { p =>
@@ -68,12 +73,23 @@ def what(p: String): String = {
   val n = AppNames.nameOf(p)
   p match {
     case "skawau"    => s"メッセージに貼った $n のファイル・フォルダの URL に、あなたの $n の権限でファイル名を表示します"
-    case "skea"      => s"メッセージに貼った $n のタスクの URL に、あなたの $n の権限でタスクのタイトルと状態を表示します"
+    case "skea"      => s"メッセージに貼った $n のタスクの URL に、あなたの $n の権限でタスクのタイトルと状態を表示します。Todo からすぐに起票もできます"
+    case "skuaka"    => s"Todo の期日を、あなたの $n のカレンダーに予定として入れます"
+    case "google"    => "Todo の期日を、あなたの Google カレンダーに予定として入れます"
     case "skaka"     => s"チャンネル・DM の入力欄のカメラのボタンで、あなたとして $n に会議室を作り、その場に案内を投稿できます"
     case "skorimako" => s"メッセージに貼った $n のトレース・アラート・ダッシュボードの URL に、あなたの $n の権限で名前と状態を表示します"
     case _           => s"メッセージに貼った $n のページの URL に、あなたの $n の権限でページのタイトルを表示します"
   }
 }
+
+/** Todo の期日を自動でカレンダーに入れるか. */
+def setTodoCal(s: State, on: Boolean): Unit = {
+  s.todoCal := on
+  Toasts.report(Api.put[UiPrefsDto]("/api/me/ui-prefs", UiPrefsReq(todoCalendar = Some(on)).asJson))(_ => Toasts.show("保存しました"))
+}
+def calendarNames(s: State) = s.todoLinks.mapC(_.toList.flatMap(l =>
+  List(l.skuaka.map(_ => AppNames.nameOf("skuaka")), l.google.map(_ => "Google カレンダー")).flatten).mkString("・"))
+def hasCalendar(s: State) = calendarNames(s).mapC(_.nonEmpty)
 
 def setWhileViewing(s: State, on: Boolean): Unit = {
   s.whileViewing := on
@@ -205,6 +221,14 @@ def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
       <div class="chips">
         <label v-for="p in s.prefs" class="chip"><input type="checkbox" :checked="p.email" @change="setPref(s, p.kind, Dom.checked(event))"> {{ NotificationKind.label(p.kind) }}</label>
       </div>
+    </section>
+
+    <section v-if="hasCalendar(s)" class="panel">
+      <h2>Todo</h2>
+      <label class="check"><input type="checkbox" :checked="s.todoCal.v" @change="setTodoCal(s, Dom.checked(event))">
+        期日を入れたら、カレンダーに自動で予定を入れる</label>
+      <p class="muted small">自分の Todo と、チャンネルで自分が担当の Todo の期日を、連携している {{ calendarNames(s) }} に入れます（連携していないカレンダーには入れません）。
+        担当が替わったら、前の担当のカレンダーからは消します。切っていても、Todo の「⋯」から一つずつ入れられます。</p>
     </section>
 
     <section v-for="l in s.links" class="panel">

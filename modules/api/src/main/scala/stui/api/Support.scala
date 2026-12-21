@@ -21,6 +21,7 @@ final case class ApiConfig(adminGroups: Set[String],
                            version: String = "0.1.0",
                            oauthClients: List[OAuthClient] = Nil,
                            linkServices: List[LinkService] = Nil,
+                           google: Option[sbirds.links.GoogleConfig] = None,
                            rateLimit: sbirds.http.RateLimitConfig = sbirds.http.RateLimitConfig(),
                            ice: sbirds.http.IceConfig = sbirds.http.IceConfig(),
                            limits: Limits = Limits()) {

@@ -316,6 +316,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
         <div class="hbtns">
           <button :class='tabCls(s, "members")' title="メンバー" @click='togglePane(s, props, "members")'>👤 {{ memberCount(s) }}</button>
           <button :class='tabCls(s, "pins")' title="ピン留め" @click='togglePane(s, props, "pins")'>📌</button>
+          <button v-if="notDm(s)" :class='tabCls(s, "todos")' title="このチャンネルの Todo" @click='togglePane(s, props, "todos")'>📝</button>
           <button class="ghost hb gear" title="チャンネルの設定" @click='openSettings(s, "general")'>⚙</button>
           <button v-if="props.embedded" class="ghost hb" title="全画面で開く" @click="expand(props)">⤢</button>
           <button v-if="props.embedded" class="ghost hb" title="閉じる" @click="props.onClose(())">✕</button>
@@ -379,6 +380,11 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
             :onChanged="_ => loadPins(s, props)" :onRemoved="_ => loadPins(s, props)" />
         </div>
       </div>
+    </aside>
+    <aside v-if='s.pane.mapC(_ == "todos")' class="pane">
+      <div class="resizer" title="ドラッグで幅を変える（ダブルクリックで元の幅）" @pointerdown="resizer(s, event)" @dblclick="resetPane(s)"></div>
+      <div class="phead"><b>📝 このチャンネルの Todo</b><span class="grow"></span><button class="ghost" @click="closePane(s, props)">✕</button></div>
+      <div class="pbody"><TodoList v-for="c in List(props.channelId)" :key="c.toString" :channelId="Some(c)" :canAdd="canPost(s).v" /></div>
     </aside>
     <aside v-if='s.pane.mapC(_ == "members")' class="pane">
       <div class="resizer" title="ドラッグで幅を変える（ダブルクリックで元の幅）" @pointerdown="resizer(s, event)" @dblclick="resetPane(s)"></div>

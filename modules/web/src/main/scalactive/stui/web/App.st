@@ -25,6 +25,7 @@ val routes: PathPatternRoutes = List(
   ("/activity", _ => HomeView()), // 前のアクティビティ（ホームのメンションの絞り込みで開く）
   ("/saved", _ => SavedView()),
   ("/reminders", _ => RemindersView()),
+  ("/todos", _ => TodosView()),
   ("/drafts", _ => DraftsView()),
   ("/browse", _ => BrowseView()),
   ("/search", _ => SearchView()),

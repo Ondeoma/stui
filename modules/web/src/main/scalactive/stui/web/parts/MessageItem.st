@@ -13,7 +13,7 @@ case class Props(m: MessageDto, compact: Boolean = false, inThread: Boolean = fa
                  onRemoved: UUID => Unit = _ => ())
 
 case class State(editor: RV[Option[EditorHandle]] = RV(None), picker: RV[Boolean] = RV(false), menu: RV[Boolean] = RV(false), up: RV[Boolean] = RV(false),
-                 remind: RV[Boolean] = RV(false))
+                 remind: RV[Boolean] = RV(false), todo: RV[Boolean] = RV(false))
 
 def initState() = State()
 
@@ -62,6 +62,10 @@ def richCls(props: Props) = folded(props).mapC(f => if (f) "rich imgs-folded" el
 def fileIcon(a: AttachmentDto): String = FileIcons.of(a.fileName, contentType = a.contentType)
 
 def link(props: Props): String = s"${dom.window.location.origin}/m/${props.m.id}"
+
+/** Todo の追加先に選べるチャンネル（投稿できるチャンネル. DM では自分の Todo だけ）. */
+def todoChannel(props: Props): Option[UUID] =
+  Option.when(props.canPost && !Store.channel(props.m.channelId).exists(c => ChannelKind.isDm(c.kind)))(props.m.channelId)
 
 def copyLink(s: State, props: Props): Unit = { s.menu := false; Dom.copy(link(props), "メッセージへのリンクをコピーしました") }
 
@@ -210,6 +214,7 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
         </div>
         <div v-if="s.menu" :class="menuCls(s)" @mouseleave="s.menu := false">
           <button @click="s.menu := false; s.remind := true">⏰ リマインド</button>
+          <button @click="s.menu := false; s.todo := true">📝 Todo に追加</button>
           <button v-if="props.canPost" @click="pin(s, props)">📌 {{ if (props.m.pinned) "ピン留めを外す" else "ピン留め" }}</button>
           <button @click="copyLink(s, props)">🔗 リンクをコピー</button>
           <button v-if="!props.inThread" @click="unread(s, props)">● ここから未読にする</button>
@@ -219,6 +224,8 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
       </div>
     </template>
     <ReminderDialog v-if="s.remind" :messageId="Some(props.m.id)" :onClose="_ => s.remind := false" />
+    <TodoDialog v-if="s.todo" :channelId="todoChannel(props)" :messageId="Some(props.m.id)" :title="Fmt.plain(props.m.html)"
+      :onClose="_ => s.todo := false" />
   </div>
 </template>
 

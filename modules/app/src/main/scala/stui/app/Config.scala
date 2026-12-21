@@ -63,6 +63,8 @@ object Config {
       rate <- sbirds.http.RateLimitConfig.fromEnv()
       // ボイスチャンネルの WebRTC（ICE_SERVERS・TURN_URLS・TURN_SECRET・TURN_TTL_HOURS）
       ice <- sbirds.http.IceConfig.fromEnv()
+      // Todo の期日を Google カレンダーに入れる（GOOGLE_CLIENT_ID・GOOGLE_CLIENT_SECRET. 2 つとも無ければ使わない）
+      google <- sbirds.links.GoogleConfig.fromEnv(sbirds.links.GoogleLink.CalendarScope)
       tz <- opt("TIMEZONE").getOrElse(sbirds.http.TimeZones.Default) match {
         case z if scala.util.Try(java.time.ZoneId.of(z)).isSuccess => Right(z)
         case z => Left(s"TIMEZONE が正しくありません: $z（例: Asia/Tokyo）")
@@ -96,7 +98,8 @@ object Config {
               int("MAX_PENDING_MB").fold(d.pendingBytes)(_.toLong * 1024 * 1024)
             )
           },
-          // SKIWI_URL・SKIWI_CLIENT_ID・SKIWI_CLIENT_SECRET（SKAWAU_*・SKEA_*・SKAKA_* も同じ。*_INTERNAL_URL はサーバーから呼ぶ URL）
+          // SKIWI_URL・SKIWI_CLIENT_ID・SKIWI_CLIENT_SECRET（SKAWAU_*・SKEA_*・SKAKA_*・SKORIMAKO_*・SKUAKA_* も同じ。*_INTERNAL_URL はサーバーから呼ぶ URL）
+          google = google,
           linkServices = stui.api.LinkServiceRoutes.providers.flatMap { p =>
             val e = p.toUpperCase
             (opt(s"${e}_URL"), opt(s"${e}_CLIENT_ID"), opt(s"${e}_CLIENT_SECRET")).mapN((u, id, sec) =>

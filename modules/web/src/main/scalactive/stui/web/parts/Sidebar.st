@@ -177,6 +177,7 @@ def caret(r: RV[Boolean]) = r.mapC(o => if (o) "▾" else "▸")
     <a href="/saved" :class='navCls("/saved")' @click.prevent='nav("/saved")'><span class="ic">🔖</span><span class="name">保存済み</span>
       <span v-if="saved.mapC(_.nonEmpty)" class="badge soft">{{ saved }}</span></a>
     <a href="/drafts" :class='navCls("/drafts")' @click.prevent='nav("/drafts")'><span class="ic">✏️</span><span class="name">下書き</span></a>
+    <a href="/todos" :class='navCls("/todos")' @click.prevent='nav("/todos")'><span class="ic">📝</span><span class="name">Todo</span></a>
     <a href="/reminders" :class='navCls("/reminders")' @click.prevent='nav("/reminders")'><span class="ic">⏰</span><span class="name">リマインダー</span></a>
 
     <template v-if="favorites.mapC(_.nonEmpty)">

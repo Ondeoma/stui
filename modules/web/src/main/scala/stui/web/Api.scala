@@ -161,4 +161,22 @@ object Api extends sbirds.web.ApiBase {
   def scheduled(channelId: Option[UUID]): Future[List[ScheduledDto]] =
     get[List[ScheduledDto]]("/api/scheduled" + query("channelId" -> channelId.map(_.toString)))
 
+  // ---------------------------------------------------------------- Todo
+
+  /** チャンネルの Todo（channelId があれば）か、自分の Todo. */
+  def todos(channelId: Option[UUID], done: Boolean): Future[List[TodoDto]] =
+    get[List[TodoDto]]("/api/todos" +
+      query("channel" -> channelId.map(_.toString), "done" -> Option.when(done)("true")))
+  def todo(id: UUID): Future[TodoDto] = get[TodoDto](s"/api/todos/$id")
+  def createTodo(r: TodoReq): Future[TodoDto] = post[TodoDto]("/api/todos", r.asJson.dropNullValues)
+  def patchTodo(id: UUID, p: TodoPatch): Future[TodoDto] = patch[TodoDto](s"/api/todos/$id", p.asJson.dropNullValues)
+  def deleteTodo(id: UUID): Future[Unit] = delete(s"/api/todos/$id")
+  def todoLinks(): Future[TodoLinksDto] = get[TodoLinksDto]("/api/todos/links")
+  def todoToCalendar(id: UUID, provider: String): Future[TodoDto] = post[TodoDto](s"/api/todos/$id/calendar/$provider")
+  def todoFromCalendar(id: UUID, provider: String): Future[TodoDto] =
+    request(dom.HttpMethod.DELETE, s"/api/todos/$id/calendar/$provider").map(as[TodoDto])
+  def skeaProjects(): Future[List[SkeaProjectDto]] = get[List[SkeaProjectDto]]("/api/todos/skea/projects")
+  def fileSkea(id: UUID, projectId: UUID): Future[TodoDto] =
+    post[TodoDto](s"/api/todos/$id/skea", TodoSkeaReq(projectId).asJson)
+
 }

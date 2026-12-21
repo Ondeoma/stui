@@ -20,6 +20,14 @@ object Fmt {
 
   def today(): String = isoDate(new js.Date())
 
+  /** 本文の HTML の文字だけ（空白は詰める. Todo の内容の初めの値などに. 画像などは読み込まない）. */
+  def plain(html: String, max: Int = 300): String =
+    Option(new org.scalajs.dom.DOMParser().parseFromString(
+      html,
+      org.scalajs.dom.MIMEType.`text/html`
+    ).documentElement.textContent)
+      .getOrElse("").replaceAll("\\s+", " ").trim.take(max)
+
   /** 今の時刻（13:05）. */
   def clock(): String = { val d = new js.Date(); f"${d.getHours().toInt}%02d:${d.getMinutes().toInt}%02d" }
 

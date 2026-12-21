@@ -93,6 +93,9 @@ object EventKind {
   /** ボイスチャンネルの顔ぶれ・状態（ミュート・画面共有）の変化（画面の同期だけ. Webhook には送らない）. */
   val VoiceChanged = "voice.changed"
 
+  /** チャンネルの Todo の追加・変更・削除（画面の同期だけ. Webhook には送らない）. */
+  val TodoChanged = "todo.changed"
+
   /** 送信の Webhook で選べるイベント. */
   val webhook: List[String] =
     List(MessageCreated, MessageUpdated, MessageDeleted, ReactionChanged, ChannelCreated, MemberJoined, MemberLeft)
@@ -909,13 +912,17 @@ final case class PushPrefsDto(whileViewing: Boolean) derives Encoder.AsObject, D
  * 画面の個人設定（どの端末でも同じ）. enterSends が false なら、入力欄の Enter は改行で、Ctrl（Cmd）+Enter で送る.
  * tabs が true なら、画面の上部にタブの列を出し、チャンネル・DM・スレッドをタブで開いておける（TabList）.
  */
-final case class UiPrefsDto(enterSends: Boolean, badgeMode: String = BadgeMode.Default, tabs: Boolean = false)
+final case class UiPrefsDto(enterSends: Boolean,
+                            badgeMode: String = BadgeMode.Default,
+                            tabs: Boolean = false,
+                            todoCalendar: Boolean = true)
   derives Encoder.AsObject, Decoder
 
 /** 画面の個人設定を変える（入れた項目だけ変える）. */
 final case class UiPrefsReq(enterSends: Option[Boolean] = None,
                             badgeMode: Option[String] = None,
-                            tabs: Option[Boolean] = None)
+                            tabs: Option[Boolean] = None,
+                            todoCalendar: Option[Boolean] = None)
   derives Encoder.AsObject, Decoder
 
 /** タブの題名・タブのアイコン・アプリのアイコンに出す未読の数え方（個人設定）. プッシュ通知で付ける印も同じ数え方にする. */

@@ -10,6 +10,9 @@ object Paths {
   /** そのメッセージを開く（スレッドの返信ならスレッドを開く）. */
   def message(channelId: java.util.UUID, messageId: Option[java.util.UUID], rootId: Option[java.util.UUID]): String =
     rootId.fold(channel(channelId))(thread(channelId, _)) + messageId.fold("")(m => s"?m=$m")
+
+  /** Todo を開く（Todo の画面で、その Todo の詳細を出す）. */
+  def todo(todoId: java.util.UUID): String = s"/todos?id=$todoId"
 }
 
 /** ファイル名・種類から選ぶアイコン（サーバーのリンクの名前と画面の添付で同じものを使う）. */

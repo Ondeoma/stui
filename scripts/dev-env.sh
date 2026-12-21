@@ -14,4 +14,6 @@ export SKIWI_URL=http://localhost:5173 SKIWI_CLIENT_ID=stui SKIWI_CLIENT_SECRET=
 export SKAWAU_URL=http://localhost:5176 SKAWAU_CLIENT_ID=stui SKAWAU_CLIENT_SECRET=stui-dev-secret-0123456789
 export SKEA_URL=http://localhost:5174 SKEA_CLIENT_ID=stui SKEA_CLIENT_SECRET=stui-dev-secret-0123456789
 export SKAKA_URL=http://localhost:5177 SKAKA_CLIENT_ID=stui SKAKA_CLIENT_SECRET=stui-dev-secret-0123456789
+# Todo の期日を skuaka に入れる（skuaka の OAUTH_CLIENTS の stui と同じ secret）
+export SKUAKA_URL=http://localhost:5175 SKUAKA_INTERNAL_URL=http://localhost:8105 SKUAKA_CLIENT_ID=stui SKUAKA_CLIENT_SECRET=stui-dev-fd67466e08468319e16ea717
 export SKORIMAKO_URL=http://localhost:5181 SKORIMAKO_INTERNAL_URL=http://localhost:8101 SKORIMAKO_CLIENT_ID=stui SKORIMAKO_CLIENT_SECRET=stui-dev-secret-0123456789

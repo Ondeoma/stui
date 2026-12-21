@@ -1,6 +1,8 @@
 package stui.api
 
-import sbirds.links.{IntegrationTokenStore, LinkClient, LinkFailure, LinkRoutes, LinkSite, LinkTitles}
+import sbirds.links.{
+  GoogleLink, IntegrationTokenStore, LinkClient, LinkFailure, LinkRoutes, LinkSite, LinkTitles, OAuthLink
+}
 import cats.effect.*
 import cats.syntax.all.*
 import io.circe.{Decoder, Json}
@@ -22,8 +24,8 @@ import java.util.UUID
  * トークンは APP_SECRET の鍵で暗号化して保存する。連携の始まり・戻り・やめるは sbirds.links の LinkRoutes。
  */
 final class LinkServiceRoutes(store: IntegrationTokenStore,
-                              http: Client[IO],
-                              box: SecretBox,
+                              links: Map[String, LinkClient],
+                              google: Option[GoogleLink],
                               titles: LinkServiceRoutes.Cache,
                               chat: ChatService,
                               val sessions: SessionAuth,
@@ -32,8 +34,6 @@ final class LinkServiceRoutes(store: IntegrationTokenStore,
   extends RouteSupport {
   import LinkServiceRoutes.*
 
-  private val links: Map[String, LinkClient] = clients(cfg, http, store, box)
-
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
 
     /** 設定されたサービスと、自分が連携済みかどうか。 */
@@ -41,7 +41,7 @@ final class LinkServiceRoutes(store: IntegrationTokenStore,
     case req @ POST -> Root / "api" / "integrations" / p / "titles" if kinds.get(p).exists(_.lookup.nonEmpty) =>
       postIntegrationTitles(req, p)
     case req @ POST -> Root / "api" / "channels" / UuidVar(id) / "meeting" => postChannelMeeting(req, id)
-  } <+> new LinkRoutes(site, kinds.contains).routes
+  } <+> new LinkRoutes(site, p => kinds.contains(p) || p == GoogleProvider).routes
 
   /** 連携の入口のうち stui で決めること（Cookie のセッションだけ・戻り先・名前のキャッシュを捨てる）。 */
   private object site extends LinkSite {
@@ -49,7 +49,7 @@ final class LinkServiceRoutes(store: IntegrationTokenStore,
     // 連携を始めた利用者の IdP の sub（相手に login_hint で渡し、トークンの持ち主と照らす）
     def subOf(uid: UUID): IO[Option[String]] = store.subOf(uid)
     def publicUrl: String = cfg.publicUrl
-    def link(p: String): Option[LinkClient] = links.get(p)
+    def link(p: String): Option[OAuthLink] = links.get(p).orElse(google.filter(_.provider == p))
     def withUser(req: Request[IO])(f: UUID => IO[Response[IO]]): IO[Response[IO]] = sessionOnly(req)(s => f(s.user.id))
     def notConfigured(p: String): IO[Response[IO]] =
       err(ErrorCode.LinkServiceNotConfigured, s"$p との連携は設定されていません")
@@ -72,6 +72,11 @@ final class LinkServiceRoutes(store: IntegrationTokenStore,
             LinkServiceDto(c.provider, names.getOrElse(c.provider, kinds(c.provider).name), c.url, t.isDefined)
           )
         )
+      ).flatMap(ls =>
+        // Google（カレンダー）は Todo の期日を入れる先
+        google.traverse(g =>
+          g.connected(s.user.id).map(LinkServiceDto(GoogleProvider, "Google カレンダー", "https://calendar.google.com", _))
+        ).map(ls ++ _)
       ).flatMap(Ok(_))
     )
 
@@ -235,9 +240,10 @@ object LinkServiceRoutes {
   val kinds: Map[String, Kind] = Map(
     "skiwi" -> Kind("skiwi", "read", query("/api/pages/lookup", "ids", "pages", skiwiPage), isUuid),
     "skawau" -> Kind("skawau", "read", query("/api/files/lookup", "ids", "files", skawauFile), isUuid),
+    // skea は Todo からの起票にも使う
     "skea" -> Kind(
       "skea",
-      "read",
+      "read write",
       query("/api/tasks/lookup", "keys", "tasks", skeaTask),
       _.matches("^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$")
     ),
@@ -249,9 +255,14 @@ object LinkServiceRoutes {
       skorimakoId.matches
     ),
     // skaka は会議室を作るだけ（リンクの名前は出さない）
-    "skaka" -> Kind("skaka（Web 会議）", "read write", None, _ => false)
+    "skaka" -> Kind("skaka（Web 会議）", "read write", None, _ => false),
+    // skuaka は Todo の期日の予定を作るだけ
+    "skuaka" -> Kind("skuaka（カレンダー）", "read write", None, _ => false)
   )
 
+  /** Google との連携の名前（integration_token の provider・連携の入口のパス）. */
+  val GoogleProvider: String = "google"
+
   /** 環境変数を読む順。 */
-  val providers: List[String] = List("skiwi", "skawau", "skea", "skaka", "skorimako")
+  val providers: List[String] = List("skiwi", "skawau", "skea", "skaka", "skorimako", "skuaka")
 }

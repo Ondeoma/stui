@@ -101,6 +101,17 @@ object Main extends IOApp.Simple {
         // IdP（sruru）で使えなくなった人を止める（知らせの受け口と、取りこぼしの保険の 1 日 1 回の照らし合わせ. OIDC のときだけ）
         idpEvents = new IdpUserEvents(users)
         tokens = new IntegrationTokenStore(xa)
+        links = LinkServiceRoutes.clients(cfg.api, http, tokens, box)
+        google <- Resource.eval(cfg.api.google.traverse(sbirds.links.GoogleLink.create(_, http, tokens, box)))
+        todos = new TodoService(
+          new TodoStore(xa, messages),
+          channels,
+          access,
+          new TodoLinks(links, google, cfg.api.publicUrl),
+          chat,
+          notifier,
+          sched.systemBot
+        )
         _ <- Resource.eval(startupNotes(cfg))
         loops = List[IO[Unit]](
           notifier.mailLoop(mailer),
@@ -109,6 +120,7 @@ object Main extends IOApp.Simple {
           webhooks.purgeLoop,
           sched.reminderLoop,
           sched.scheduledLoop,
+          todos.noticeLoop,
           feed.loop,
           feed.signalLoop(voiceStore),
           feed.presenceLoop(presence),
@@ -149,10 +161,11 @@ object Main extends IOApp.Simple {
               sess,
               cfg.api
             ).routes <+>
+            new TodoRoutes(todos, sess, access).routes <+>
             new LinkServiceRoutes(
               tokens,
-              http,
-              box,
+              links,
+              google,
               cache,
               chat,
               sess,
