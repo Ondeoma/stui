@@ -98,6 +98,8 @@ object Main extends IOApp.Simple {
           cfg.staticDir.traverse(Spa.indexHtml(_).attempt).map(_.flatMap(_.toOption).fold(Nil)(Spa.inlineScriptHashes))
         )
         directory = new IdpDirectory(http, cfg.oidc)
+        // アイコンの sruru との連携（sruru のアプリの設定を 1 分ごとに読む. 切り替わったら登録したアイコンの表示の URL を書き換える）
+        avatarSync = new sbirds.http.AvatarSync(directory)
         // IdP（sruru）で使えなくなった人を止める（知らせの受け口と、取りこぼしの保険の 1 日 1 回の照らし合わせ. OIDC のときだけ）
         idpEvents = new IdpUserEvents(users)
         tokens = new IntegrationTokenStore(xa)
@@ -130,7 +132,8 @@ object Main extends IOApp.Simple {
           // 平文の署名の鍵を暗号化して移し、前の形式・前の鍵の暗号文を書き直す（起動のときに 1 回. 1 ノードだけ）
           SecretJobs.run(xa, lock, box),
           // 保存した連携のトークンが、連携を始めた利用者のものかを確かめる（別のアカウントで許可されたものを消す）
-          LinkServiceRoutes.accountCheck(cfg.api, http, tokens, box, lock)
+          LinkServiceRoutes.accountCheck(cfg.api, http, tokens, box, lock),
+          avatarSync.poll()(on => users.applyAvatarSync(on).void)
         ) :+ UserReconciler.optional(oidc, http, lock, idpEvents)(users.oidcSubs)
         _ <- loops.traverse_(_.background)
         rest =
@@ -138,7 +141,7 @@ object Main extends IOApp.Simple {
           Health.routes(Database.isPrimary(xa), s"ok ${cfg.nodeId}", errorDetail = true) <+>
             UserEventRoutes.optional(oidc, idpEvents) <+>
             new AuthRoutes(oidc, users, channels, activity, sess, access, cfg.api).routes <+>
-            new UserRoutes(users, activity, blobs, directory, sess, access, cfg.api).routes <+>
+            new UserRoutes(users, activity, blobs, directory, sess, access, cfg.api, avatarSync).routes <+>
             new EmojiRoutes(emojis, blobs, sess, access).routes <+>
             new AdminRoutes(users, channels, activity, sess, access).routes <+>
             new WorkHoursRoutes(workHours, sess, access).routes <+>

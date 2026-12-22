@@ -8,6 +8,9 @@ import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import sbirds.auth.{Crypto, IdpDirectory}
+import sbirds.db.IdpRevokeSql
+import sbirds.http.AvatarSync
+import sbirds.shared.LibErrorCode
 import stui.core.*
 import stui.db.*
 import stui.shared.*
@@ -24,7 +27,8 @@ final class UserRoutes(users: UserStore,
                        idp: IdpDirectory,
                        val sessions: SessionAuth,
                        val access: ChannelAccess,
-                       cfg: ApiConfig) extends RouteSupport {
+                       cfg: ApiConfig,
+                       avatarSync: AvatarSync = AvatarSync.none) extends RouteSupport {
 
   // ユーザーの検索（q あり）の回数. IdP の名簿の検索と app_user への先行登録を起こすので、ログインした人ごとに数える
   private val searches = sbirds.http.RateLimit.counter(cfg.rateLimit.perNode(cfg.limits.userSearchPerMinute))
@@ -105,21 +109,50 @@ final class UserRoutes(users: UserStore,
 
   private def postMeAvatar(req: Request[IO]): IO[Response[IO]] =
     sessionOnly(req)(s =>
-      blobs match {
-        case None => err(ErrorCode.StorageNotConfigured, "画像の保存先（S3）が設定されていません")
-        case Some(store) =>
-          withUpload(req, avatarMaxBytes)(up =>
-            uploadedImage(up, ErrorCode.ImageTypeUnsupported) { ct =>
+      if synced(s) then avatarUpload(req)((path, ct) => uploadToIdp(s, path, ct))
+      else
+        blobs match {
+          case None => err(ErrorCode.StorageNotConfigured, "画像の保存先（S3）が設定されていません")
+          case Some(store) =>
+            avatarUpload(req) { (path, ct) =>
               val key = s"avatars/${s.user.id}/${UUID.randomUUID()}"
-              store.put(key, up.path, ct) *> replaceAvatar(s.user.id, Some(key)) *>
-                users.find(s.user.id).flatMap(u => Ok(Json.obj("avatarUrl" -> u.flatMap(_.avatarUrl).asJson)))
+              store.put(key, path, ct) *> replaceAvatar(s.user.id, Some(key)) *> avatarUrlResponse(s.user.id)
             }
-          )
-      }
+        }
     )
 
   private def deleteMeAvatar(req: Request[IO]): IO[Response[IO]] =
-    sessionOnly(req)(s => replaceAvatar(s.user.id, None) *> NoContent())
+    sessionOnly(req)(s =>
+      if synced(s) then
+        avatarSync.remove(s.user.sub).flatMap {
+          case Left(e) => err(LibErrorCode.AvatarSyncUploadFailed, e)
+          case Right(_) => IO.realTimeInstant.flatMap(users.bustIdpAvatar(s.user.id, _)) *> NoContent()
+        }
+      else replaceAvatar(s.user.id, None) *> NoContent()
+    )
+
+  /** アイコンの画像を受け取り、大きさ・種類（先頭のバイトで決める）を確かめて f に渡す。 */
+  private def avatarUpload(req: Request[IO])(f: (fs2.io.file.Path, String) => IO[Response[IO]]): IO[Response[IO]] =
+    withUpload(req, avatarMaxBytes)(up => uploadedImage(up, ErrorCode.ImageTypeUnsupported)(ct => f(up.path, ct)))
+
+  /**
+   * アイコンを sruru と連携するか. 開発用のログインの人は sruru にいないので、連携中でも今までどおりここに保存する
+   * （開発用のログインは OIDC を使わないときだけで、そのときは連携しないため、実際には起きない）。
+   */
+  private def synced(s: AuthSession): Boolean =
+    avatarSync.enabled && !s.user.sub.startsWith(IdpRevokeSql.DevPrefix)
+
+  /** 連携中のアイコンの登録: 画像は sruru に送り、ここには保存しない（保存してあるアイコンもそのまま）。表示は IdP のアイコンの版を付け直す。 */
+  private def uploadToIdp(s: AuthSession, path: fs2.io.file.Path, ct: String): IO[Response[IO]] =
+    fs2.io.file.Files[IO].readAll(path).compile.to(Array).flatMap(bytes =>
+      avatarSync.upload(s.user.sub, bytes, ct).flatMap {
+        case Left(e) => err(LibErrorCode.AvatarSyncUploadFailed, e)
+        case Right(_) => IO.realTimeInstant.flatMap(users.bustIdpAvatar(s.user.id, _)) *> avatarUrlResponse(s.user.id)
+      }
+    )
+
+  private def avatarUrlResponse(uid: UUID): IO[Response[IO]] =
+    users.find(uid).flatMap(u => Ok(Json.obj("avatarUrl" -> u.flatMap(_.avatarUrl).asJson)))
 
   private def getUserAvatar(req: Request[IO], id: UUID): IO[Response[IO]] =
     authed(req)(_ =>
@@ -180,7 +213,8 @@ final class UserRoutes(users: UserStore,
       s.isAdmin,
       s.user.timezone,
       s.viaString,
-      s.scopeStrings
+      s.scopeStrings,
+      avatarSynced = avatarSync.enabled
     )
 
 }
