@@ -178,10 +178,11 @@ object Main extends IOApp.Simple {
             ).routes <+>
             RumRoutes.routes <+>
             new PushRoutes(pushStore, push, sess, access).routes
+        uploadKeys = sbirds.mcp.McpUploads.Keys.of(box.encrypt, box.decrypt)
         mcpOAuth = cfg.oidc.map(o =>
           sbirds.mcp.McpServer.OAuthResource(mcpResource, o.issuer, List("stui:read", "stui:write"))
         )
-        app = rest <+> new McpRoutes(rest, sess, cfg.api.publicUrl, mcpOAuth).routes
+        app = rest <+> new McpRoutes(rest, sess, cfg.api.publicUrl, uploadKeys, cfg.api.maxUploadBytes, mcpOAuth).routes
         // ビルド済みの画面の配信。存在しないパスは index.html（SPA）
         all = cfg.staticDir.fold(app)(d =>
           app <+> Spa.routes(d, Spa.startsWith("api", "auth", "hooks", "mcp", "oauth"), appNames = sess.appNames)

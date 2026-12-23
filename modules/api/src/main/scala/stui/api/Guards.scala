@@ -17,9 +17,16 @@ object Guards {
   private val JsonLimit: Long = 2L * 1024 * 1024
   private def isUpload(req: Request[IO]): Boolean = {
     val p = req.pathInfo.renderString
-    req.method == Method.POST &&
-    (p.matches("^/api/channels/[^/]+/files$") || p == "/api/me/avatar" || p == "/api/emoji")
+    p == "/mcp/uploads" ||
+    (req.method == Method.POST &&
+      (p.matches("^/api/channels/[^/]+/files$") || p == "/api/me/avatar" || p == "/api/emoji"))
   }
+
+  /** 本文の上限（MCP はツールがファイルを base64 で受け取るので大きめ）. */
+  private def limitOf(req: Request[IO], maxUpload: Long): Long =
+    if isUpload(req) then maxUpload + 1024 * 1024
+    else if req.pathInfo.renderString == "/mcp" then sbirds.mcp.McpCaller.MaxBodyBytesWithFiles
+    else JsonLimit
 
   /**
    * 応答の CSP（応答が自分で付けたもの. 添付の sandbox など. は残す）。iframe に入れさせない（クリックジャッキング）ほか、
@@ -41,7 +48,7 @@ object Guards {
     val csrf = Csrf.Policy(cfg.publicUrl, devLocalhost = cfg.devLogin)
     // 本文を読む途中で上限を超えたとき（Content-Length がない要求など）も 413 にする
     val limited = BodyLimit(
-      req => Some(if isUpload(req) then cfg.maxUploadBytes + 1024 * 1024 else JsonLimit),
+      req => Some(limitOf(req, cfg.maxUploadBytes)),
       (_, _) => AppError(ErrorCode.RequestTooLarge)
     )(app)
     // すべての応答に付けるセキュリティのヘッダー（応答が自分で付けたものは残す）

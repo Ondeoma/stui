@@ -83,7 +83,14 @@ final class ApiTestEnv(xa: doobie.Transactor[IO],
       new MessageRoutes(messages, channels, activity, chat, blobs, sess, access, api).routes <+>
       new NotificationRoutes(activity, sess, access).routes <+>
       new PresenceRoutes(presence, sess, access).routes
-  val app: HttpApp[IO] = (rest <+> new McpRoutes(rest, sess, api.publicUrl).routes).orNotFound
+  val app: HttpApp[IO] =
+    (rest <+> new McpRoutes(
+      rest,
+      sess,
+      api.publicUrl,
+      sbirds.mcp.McpUploads.Keys.of(TestBox.box.encrypt, TestBox.box.decrypt),
+      api.maxUploadBytes
+    ).routes).orNotFound
 
   /** 呼ぶ。cookie はセッション、key は APIキー。 */
   def call(m: Method,

@@ -8,7 +8,7 @@ import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import org.http4s.dsl.Http4sDsl
 import org.http4s.headers.Authorization
-import sbirds.mcp.{McpCaller, McpContent, McpServer, McpTool}
+import sbirds.mcp.{McpCaller, McpContent, McpServer, McpTool, McpUploads}
 import sbirds.mcp.McpSchema.*
 import stui.core.*
 import stui.shared.*
@@ -21,11 +21,13 @@ import stui.shared.*
 final class McpRoutes(api: HttpRoutes[IO],
                       sessions: SessionAuth,
                       publicUrl: String,
+                      uploadKeys: McpUploads.Keys,
+                      maxUploadBytes: Long,
                       oauth: Option[McpServer.OAuthResource] = None)
   extends Http4sDsl[IO] {
 
   // POST /mcp（JSON-RPC）と GET・DELETE /mcp（405）は sbirds.mcp.McpServer
-  lazy val routes: HttpRoutes[IO] = McpServer.routes(host) <+> HttpRoutes.of[IO] {
+  lazy val routes: HttpRoutes[IO] = McpServer.routes(host) <+> uploads.routes <+> HttpRoutes.of[IO] {
     case GET -> Root / "api" / "endpoints" => getEndpoints()
   }
 
@@ -35,6 +37,14 @@ final class McpRoutes(api: HttpRoutes[IO],
     ))
 
   private val base = publicUrl.stripSuffix("/")
+
+  private val headers = List("X-Stui-Mcp" -> "1")
+
+  /** ファイルを上げる（base64 か、券で受ける口 PUT /mcp/uploads）. 投稿に付けるまでは、上げた人だけのもの. */
+  private val uploads = new McpUploads(api, s"$base/mcp/uploads", uploadKeys, maxUploadBytes, headers)((_, j) =>
+    s"アップロードしました: ${s(j, "fileName")}（${j.hcursor.get[Long]("size").getOrElse(0L)} バイト）\nfile_id=${s(j, "id")}\n" +
+      "まだ投稿していません。post_message の attachmentIds にこの file_id を入れて、同じチャンネルに投稿してください。"
+  )
 
   // ------------------------------------------------------------------ ツール
 
@@ -177,25 +187,48 @@ final class McpRoutes(api: HttpRoutes[IO],
         )
     },
     Tool(
+      "upload_file",
+      "チャンネル・DM の投稿に付けるファイルをアップロードする（画像・PDF など）。" + McpUploads.Help +
+        "返ってきた file_id を、post_message の attachmentIds に入れて投稿する。channel は投稿する先と同じものにする。",
+      schema(List("channel", "name"), (("channel" -> str("チャンネル")) :: McpUploads.props)*),
+      readOnly = false
+    ) {
+      (call, a) =>
+        need(a, "channel").withArgs(ch =>
+          channelId(call, ch).flatMap {
+            case Left(e) => IO.pure(Left(e))
+            case Right(id) => uploads.run(call, a, McpUploads.Target(path("api", "channels", id, "files")))
+          }
+        )
+    },
+    Tool(
       "post_message",
-      "チャンネル・DM に投稿する（Markdown）。threadId を付けるとスレッドに返信する。channel は名前・#名前・@ユーザー名（DM。カンマ区切りでグループ DM）・ID。",
+      "チャンネル・DM に投稿する（Markdown）。threadId を付けるとスレッドに返信する。channel は名前・#名前・@ユーザー名（DM。カンマ区切りでグループ DM）・ID。" +
+        "ファイルを付けるときは、先に upload_file で上げて attachmentIds に入れる（ファイルだけなら text は省ける）。",
       schema(
-        List("channel", "text"),
+        List("channel"),
         "channel" -> str("チャンネル"),
-        "text" -> str("本文（Markdown）"),
+        "text" -> str("本文（Markdown。attachmentIds が無ければ必須）"),
+        "attachmentIds" -> strs("付けるファイルの file_id（upload_file で受け取ったもの）"),
         "threadId" -> str("返信するスレッドの親メッセージ ID")
       ),
       readOnly = false
     ) {
       (call, a) =>
-        (need(a, "channel"), need(a, "text")).tupled.withArgs((ch, t) =>
+        val files = a.get[List[String]]("attachmentIds").getOrElse(Nil)
+        val text = if files.isEmpty then need(a, "text") else Right(opt(a, "text").getOrElse(""))
+        (need(a, "channel"), text).tupled.withArgs((ch, t) =>
           channelId(call, ch).flatMap {
             case Left(e) => IO.pure(Left(e))
             case Right(id) =>
               call(
                 Method.POST,
                 path("api", "channels", id, "messages"),
-                Some(Json.obj("body" -> t.asJson, "rootId" -> opt(a, "threadId").filter(_.nonEmpty).asJson))
+                Some(Json.obj(
+                  "body" -> t.asJson,
+                  "rootId" -> opt(a, "threadId").filter(_.nonEmpty).asJson,
+                  "attachmentIds" -> files.asJson
+                ))
               )
                 .map(_.map(m => s"投稿しました: $base/m/${s(m, "id")}"))
           }
@@ -372,6 +405,7 @@ final class McpRoutes(api: HttpRoutes[IO],
       batchTooLarge = n => s"バッチは${n}件までです",
       readOnlyDenied = "参照専用の APIキーでは変更できません",
       hideDenied = false,
+      maxBodyBytes = Some(McpCaller.MaxBodyBytesWithFiles),
       oauth = oauth
     )
     val tools = McpRoutes.this.tools
@@ -380,12 +414,13 @@ final class McpRoutes(api: HttpRoutes[IO],
     def unauthorized =
       IO.pure(Response[IO](Status.Unauthorized).withEntity(ErrorDto("APIキー（Authorization: Bearer）が必要です")))
     def context(req: Request[IO], auth: Authorization, s: AuthSession) =
-      new McpCaller(api, auth, List("X-Stui-Mcp" -> "1"))
+      new McpCaller(api, auth, headers)
     def canWrite(s: AuthSession) = s.canWrite
     def instructions(s: AuthSession) =
       "stui（チームのチャット）のチャンネル・DM・スレッド・メッセージを読み書きするツールです。" +
         "list_channels で参加しているチャンネルを、read_channel でメッセージを、search_messages（絞り込み構文が使える）で過去の発言を探します。" +
         "メッセージの添付や本文の画像の中身は get_attachment で読みます（URL をそのまま開いても、ログインが要るので読めません）。" +
+        "ファイルは upload_file で上げてから、post_message の attachmentIds に入れて投稿します。" +
         "専用のツールがない操作は list_api_endpoints で REST API を調べ、call_api で行えます。権限はこの APIキーの持ち主と同じです。"
   }
 }
