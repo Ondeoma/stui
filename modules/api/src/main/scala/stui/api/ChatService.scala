@@ -394,34 +394,38 @@ final class ChatService(channels: ChannelStore,
         allowed match {
           case Left(f) => IO.pure(Left(f))
           case Right(_) =>
-            r.name.traverse(ChannelName.normalize) match {
-              case Left(m) => IO.pure(Left(AppError(ErrorCode.ChannelNameInvalid, m)))
-              case Right(name) =>
-                channels.update(id, r.copy(kind = r.kind.filter(_ => toPrivate)), name).flatMap {
-                  case Left(f) => IO.pure(Left(f))
-                  case Right(_) =>
-                    val c = ctx.channel
-                    val notes = List(
-                      r.topic.filter(_.trim != c.topic).map(t =>
-                        if t.trim.isEmpty then s"${s.user.name} さんがトピックを消しました"
-                        else s"${s.user.name} さんがトピックを「${t.trim}」にしました"
-                      ),
-                      name.filter(_ != c.name).map(n => s"${s.user.name} さんがチャンネルの名前を「$n」にしました"),
-                      r.archived.filter(_ != c.archived).map(a =>
-                        if a then s"${s.user.name} さんがチャンネルをアーカイブしました" else s"${s.user.name} さんがアーカイブを戻しました"
-                      ),
-                      Option.when(toPrivate)(s"${s.user.name} さんが非公開チャンネルにしました（メンバー以外は見られなくなります）"),
-                      r.voice.filter(_ != c.voice).map(v =>
-                        if v then s"${s.user.name} さんがボイスチャンネルにしました" else s"${s.user.name} さんがボイスチャンネルをやめました"
-                      )
-                    ).flatten
-                    notes.traverse_(t => system(c, s.user, t)) *>
-                      messages.eventIO(id, EventKind.ChannelUpdated, actor = Some(s.user.id)) *>
-                      channels.get(id, s.user.id).map(v => Right(v.get))
-                }
-            }
+            applyUpdate(s.user, ctx.channel, r).flatMap(_.traverse(_ => channels.get(id, s.user.id).map(_.get)))
         }
     }
+
+  /** 権限を確かめた後に、チャンネルを変えて知らせる（管理画面からも使う）。 */
+  def applyUpdate(actor: User, c: ChannelRow, r: UpdateChannelReq): Res[Unit] = {
+    val toPrivate = r.kind.exists(_ != c.kind)
+    r.name.traverse(ChannelName.normalize) match {
+      case Left(m) => IO.pure(Left(AppError(ErrorCode.ChannelNameInvalid, m)))
+      case Right(name) =>
+        channels.update(c.id, r.copy(kind = r.kind.filter(_ => toPrivate)), name).flatMap {
+          case Left(f) => IO.pure(Left(f))
+          case Right(_) =>
+            val notes = List(
+              r.topic.filter(_.trim != c.topic).map(t =>
+                if t.trim.isEmpty then s"${actor.name} さんがトピックを消しました"
+                else s"${actor.name} さんがトピックを「${t.trim}」にしました"
+              ),
+              name.filter(_ != c.name).map(n => s"${actor.name} さんがチャンネルの名前を「$n」にしました"),
+              r.archived.filter(_ != c.archived).map(a =>
+                if a then s"${actor.name} さんがチャンネルをアーカイブしました" else s"${actor.name} さんがアーカイブを戻しました"
+              ),
+              Option.when(toPrivate)(s"${actor.name} さんが非公開チャンネルにしました（メンバー以外は見られなくなります）"),
+              r.voice.filter(_ != c.voice).map(v =>
+                if v then s"${actor.name} さんがボイスチャンネルにしました" else s"${actor.name} さんがボイスチャンネルをやめました"
+              )
+            ).flatten
+            notes.traverse_(t => system(c, actor, t)) *>
+              messages.eventIO(c.id, EventKind.ChannelUpdated, actor = Some(actor.id)).as(Right(()))
+        }
+    }
+  }
 
   def join(s: AuthSession, id: UUID): Res[ChannelDto] =
     access.channel(s, id, Need.Read).flatMap {

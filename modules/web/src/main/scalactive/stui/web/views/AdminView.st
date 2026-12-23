@@ -13,6 +13,10 @@ case class State(tab: RV[String] = RV("users"),
                  users: RV[List[UserDto]] = RV(Nil),
                  q: RV[String] = RV(""),
                  channels: RV[List[ChannelDto]] = RV(Nil),
+                 // チャンネルの絞り込みと、メンバーを設定しているチャンネル
+                 cq: RV[String] = RV(""),
+                 hiddenOnly: RV[Boolean] = RV(false),
+                 membersOf: RV[Option[ChannelDto]] = RV(None),
                  hooks: RV[List[OutgoingHookDto]] = RV(Nil),
                  hookName: RV[String] = RV(""),
                  hookUrl: RV[String] = RV(""),
@@ -94,11 +98,21 @@ def setUser(s: State, u: UserDto, admin: Option[Boolean], disabled: Option[Boole
   Toasts.report(Api.patchUnit(s"/api/admin/users/${u.id}", UpdateUserReq(admin, disabled).asJson))(_ => load(s))
 
 def archive(s: State, c: ChannelDto, on: Boolean): Unit =
-  Toasts.report(Api.updateChannel(c.id, UpdateChannelReq(None, None, None, Some(on), None))) { _ => load(s); Store.loadChannels() }
+  Toasts.report(Api.patchUnit(s"/api/admin/channels/${c.id}", ArchiveChannelReq(on).asJson)) { _ => load(s); Store.loadChannels() }
+
+/** 自分に見えるチャンネルか（公開か、参加しているもの）. */
+def visible(c: ChannelDto): Boolean = c.member || c.kind == ChannelKind.Public
+
+def shownChannels(s: State) = computed {
+  val q = s.cq.v.trim.toLowerCase
+  s.channels.v.filter(c => (!s.hiddenOnly.v || !visible(c)) && (q.isEmpty || c.name.toLowerCase.contains(q)))
+}
+
+def closeMembers(s: State): Unit = { s.membersOf := None; load(s) }
 
 def remove(s: State, c: ChannelDto): Unit =
   Dialog.prompt(s"#${c.name} とすべてのメッセージを完全に削除します。元に戻せません。\n確認のため名前を入力してください。", "", "完全に削除する") { k =>
-    if (k.trim == c.name) Toasts.report(Api.delete(s"/api/channels/${c.id}")) { _ => load(s); Store.loadChannels() }
+    if (k.trim == c.name) Toasts.report(Api.delete(s"/api/admin/channels/${c.id}")) { _ => load(s); Store.loadChannels() }
     else Toasts.show("名前が一致しないため削除しませんでした", error = true)
   }
 
@@ -149,18 +163,25 @@ def me(u: UserDto): Boolean = Store.myId.contains(u.id)
       </div>
     </div>
     <div v-if='isTab(s, "channels")'>
-      <p class="muted small">非公開チャンネルは、メンバーでなければ名前だけが見えます。DM はここに出ません。</p>
+      <p class="muted small">参加していない非公開チャンネルも、名前とメンバーの設定だけを扱えます（メッセージは見えません）。DM はここに出ません。
+        中身を見る必要があるときは「メンバー」で自分を加えてください（チャンネルに参加のお知らせが出て、監査ログにも残ります）。</p>
+      <div class="row filter">
+        <input type="search" v-model="s.cq" placeholder="名前で絞り込み" class="grow">
+        <label class="small"><input type="checkbox" v-model="s.hiddenOnly"> 自分に見えないものだけ</label>
+      </div>
       <div class="table-wrap">
         <table class="list">
           <thead><tr><th>名前</th><th>種類</th><th>人数</th><th>最終投稿</th><th></th></tr></thead>
           <tbody>
-            <tr v-for="c in s.channels" :key="c.id">
-              <td><a :href='"/c/" + c.id' @click.prevent="Store.openChannel(c.id)">{{ Store.prefix(c.kind) }}{{ c.name }}</a>
+            <tr v-for="c in shownChannels(s)" :key="c.id">
+              <td><a v-if="visible(c)" :href='"/c/" + c.id' @click.prevent="Store.openChannel(c.id)">{{ Store.prefix(c.kind) }}{{ c.name }}</a><span v-else>{{ Store.prefix(c.kind) }}{{ c.name }}</span>
+                <span v-if="!visible(c)" class="badge">自分には見えない</span>
                 <span v-if="c.archived" class="badge">アーカイブ</span><span v-if="c.autoJoin" class="badge">自動参加</span></td>
               <td class="small">{{ if (c.kind == "private") "非公開" else "公開" }}</td>
               <td class="small">{{ c.memberCount }}</td>
               <td class="small">{{ c.lastMessageAt.map(Fmt.ago).getOrElse("") }}</td>
               <td class="nowrap">
+                <button class="small" @click="s.membersOf := Some(c)">メンバー</button>
                 <button class="small" @click="archive(s, c, !c.archived)">{{ if (c.archived) "アーカイブを解除" else "アーカイブ" }}</button>
                 <button class="danger small" @click="remove(s, c)">削除</button>
               </td>
@@ -169,6 +190,10 @@ def me(u: UserDto): Boolean = Store.myId.contains(u.id)
         </table>
       </div>
     </div>
+    <Modal v-for="c in s.membersOf.mapC(_.toList)" :key="c.id.toString" :onClose="_ => closeMembers(s)">
+      <h2>{{ Store.prefix(c.kind) }}{{ c.name }} のメンバー</h2>
+      <ChannelMembers :channelId="c.id" :canManage="true" :admin="true" />
+    </Modal>
     <div v-if='isTab(s, "agents")'>
       <p class="muted small">エージェント専用アカウントは、skakapo などの外部の AI エージェントが {{ AppNames.self }} の MCP（<code>/mcp</code>）・REST API を呼ぶための、ログインしないアカウントです。
         ここで作って APIキーを発行し、エージェント側に登録します（admin スコープは付けられません）。</p>
@@ -271,6 +296,7 @@ def me(u: UserDto): Boolean = Store.myId.contains(u.id)
 </template>
 
 <style scoped>
+.filter { margin-bottom: .6rem; }
 .agent { border: 1px solid var(--line); border-radius: 8px; padding: .6rem .8rem; margin: .8rem 0; }
 .agent .row { flex-wrap: wrap; }
 .chip { display: inline-flex; align-items: center; gap: .2rem; border: 1px solid var(--line); border-radius: 999px; padding: 0 .5rem; margin: .1rem .2rem; }

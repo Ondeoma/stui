@@ -52,13 +52,15 @@ final class ApiTestEnv(xa: doobie.Transactor[IO],
     activity,
     api
   )
+  val voice = new VoiceService(new VoiceStore(xa), channels, chat, access, api.ice)
   val rest: HttpRoutes[IO] =
     new AuthRoutes(None, users, channels, activity, sess, access, api).routes <+>
       new UserRoutes(users, activity, None, sbirds.auth.IdpDirectory.none, sess, access, api).routes <+>
       new EmojiRoutes(new EmojiStore(xa), None, sess, access).routes <+>
       new RecentEmojiRoutes(new sbirds.db.RecentEmojiStore(xa), sess, access).routes <+>
       new SidebarRoutes(new SidebarStore(xa), sess, access).routes <+>
-      new AdminRoutes(users, channels, activity, sess, access).routes <+>
+      new AdminRoutes(users, activity, sess, access).routes <+>
+      new AdminChannelRoutes(channels, messages, chat, voice, activity, sess, access).routes <+>
       new HookRoutes(
         new HookStore(xa, TestBox.box),
         new WebhookService(new HookStore(xa, TestBox.box), users, channels, null, null, api),
@@ -76,7 +78,7 @@ final class ApiTestEnv(xa: doobie.Transactor[IO],
         users,
         activity,
         chat,
-        new VoiceService(new VoiceStore(xa), channels, chat, access, api.ice),
+        voice,
         sess,
         access
       ).routes <+>

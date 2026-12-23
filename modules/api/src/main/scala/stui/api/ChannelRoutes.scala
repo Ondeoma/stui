@@ -149,7 +149,7 @@ final class ChannelRoutes(channels: ChannelStore,
   private def putChannelMemberRole(req: Request[IO], id: UUID, uid: UUID): IO[Response[IO]] =
     withChannel(req, id, Need.Manage)((s, _) =>
       body[SetRoleReq](req) { r =>
-        if !Set(ChannelRole.Admin, ChannelRole.Member).contains(r.role) then
+        if !ChannelRole.all.contains(r.role) then
           err(ErrorCode.MemberRoleInvalid)
         else
           channels.adminCount(id).flatMap { n =>

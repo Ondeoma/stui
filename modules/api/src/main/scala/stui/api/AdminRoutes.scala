@@ -10,22 +10,17 @@ import stui.shared.*
 
 import java.util.UUID
 
-/** 管理画面（チャンネル・ユーザー・監査ログ）。システム管理者だけ（エージェント専用アカウントは AgentRoutes）。 */
+/** 管理画面（ユーザー・監査ログ）。システム管理者だけ（チャンネルは AdminChannelRoutes、エージェント専用アカウントは AgentRoutes）。 */
 final class AdminRoutes(users: UserStore,
-                        channels: ChannelStore,
                         activity: ActivityStore,
                         val sessions: SessionAuth,
                         val access: ChannelAccess) extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
-    case req @ GET -> Root / "api" / "admin" / "channels" => getAdminChannels(req)
     case req @ GET -> Root / "api" / "admin" / "users" => getAdminUsers(req)
     case req @ PATCH -> Root / "api" / "admin" / "users" / UuidVar(id) => patchAdminUser(req, id)
     case req @ GET -> Root / "api" / "admin" / "audit" => getAdminAudit(req)
   }
-
-  private def getAdminChannels(req: Request[IO]): IO[Response[IO]] =
-    admin(req)(s => channels.all(s.user.id).flatMap(Ok(_)))
 
   private def getAdminUsers(req: Request[IO]): IO[Response[IO]] =
     admin(req)(_ => users.list(param(req, "q"), includeDisabled = true, 2000).flatMap(Ok(_)))

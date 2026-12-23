@@ -118,7 +118,14 @@ object ApiCatalog {
     Endpoint("POST", "/api/apps/notify", "連携サービスからの通知 {text, title?, url?, channel?}（OAuth で発行したトークン）"),
     Endpoint("GET", "/api/admin/users", "ユーザーの一覧（管理者）"),
     Endpoint("PATCH", "/api/admin/users/{userId}", "ユーザーを変える（管理者） {isAdmin?, disabled?}"),
-    Endpoint("GET", "/api/admin/channels", "すべてのチャンネル（管理者）"),
+    Endpoint("GET", "/api/admin/channels", "すべてのチャンネル（管理者。参加していない非公開チャンネルは名前と人数だけ）"),
+    Endpoint("PATCH", "/api/admin/channels/{channelId}", "チャンネルをアーカイブする・戻す（管理者） {archived}"),
+    Endpoint("DELETE", "/api/admin/channels/{channelId}", "チャンネルを削除する（管理者）"),
+    Endpoint(
+      "GET",
+      "/api/admin/channels/{channelId}/members",
+      "チャンネルのメンバー（管理者。追加・削除・役割の変更は /api/channels/{channelId}/members と同じ形で、参加していなくても使える）"
+    ),
     Endpoint("GET", "/api/admin/audit", "監査ログ（管理者）"),
     Endpoint("GET", "/api/admin/agents", "エージェント専用アカウントの一覧（管理者・画面からのみ。キーと参加チャンネルつき）"),
     Endpoint("POST", "/api/admin/agents", "エージェント専用アカウントを作る（管理者・画面からのみ） {name}"),

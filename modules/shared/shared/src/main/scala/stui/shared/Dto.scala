@@ -27,6 +27,7 @@ object ChannelKind {
 object ChannelRole {
   val Member = "member"
   val Admin = "admin"
+  val all: Set[String] = Set(Admin, Member)
 }
 
 /** チャンネルの通知の設定. default は「すべてのメッセージ」（DM もチャンネルも. スレッドの返信はフォローしている人だけ）. */
@@ -279,6 +280,9 @@ final case class ChannelMemberDto(user: UserBrief, role: String, joinedAt: Times
   derives Encoder.AsObject, Decoder
 
 final case class AddMembersReq(userIds: List[UUID]) derives Encoder.AsObject, Decoder
+
+/** 管理画面からのアーカイブ（false なら戻す）. */
+final case class ArchiveChannelReq(archived: Boolean) derives Encoder.AsObject, Decoder
 
 final case class SetRoleReq(role: String) derives Encoder.AsObject, Decoder
 

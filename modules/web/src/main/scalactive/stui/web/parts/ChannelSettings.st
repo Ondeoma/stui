@@ -10,12 +10,11 @@ import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 case class Props(channel: ChannelDto, tab: String = "general", onClose: Unit => Unit = _ => (), onChanged: (ChannelDto, String) => Unit = (_, _) => ())
 
 case class State(tab: RV[String], name: RV[String], topic: RV[String], purpose: RV[String], notifyLevel: RV[String], muted: RV[Boolean],
-                 members: RV[List[ChannelMemberDto]] = RV(Nil), incoming: RV[List[IncomingHookDto]] = RV(Nil),
+                 incoming: RV[List[IncomingHookDto]] = RV(Nil),
                  outgoing: RV[List[OutgoingHookDto]] = RV(Nil), scheduled: RV[List[ScheduledDto]] = RV(Nil),
                  hookName: RV[String] = RV(""), hookIcon: RV[String] = RV("🤖"), outName: RV[String] = RV(""), outUrl: RV[String] = RV(""),
                  outWords: RV[String] = RV(""), newUrl: RV[String] = RV(""), newSecret: RV[String] = RV(""), editSched: RV[Option[ScheduledDto]] = RV(None),
-                 newSched: RV[Boolean] = RV(false), candidates: RV[List[UserBrief]] = RV(Nil), filter: RV[String] = RV(""),
-                 adding: RV[Set[java.util.UUID]] = RV(Set.empty))
+                 newSched: RV[Boolean] = RV(false))
 
 def initState(props: Props) = State(RV(if (ChannelKind.isDm(props.channel.kind)) "notify" else props.tab), RV(props.channel.name),
   RV(props.channel.topic), RV(props.channel.purpose), RV(props.channel.notifyLevel), RV(props.channel.muted))
@@ -25,17 +24,14 @@ def isDm(props: Props): Boolean = ChannelKind.isDm(props.channel.kind)
 def canManage(props: Props): Boolean = props.channel.role.contains(ChannelRole.Admin) || Store.me.v.exists(_.isAdmin)
 def isAdmin: Boolean = Store.me.v.exists(_.isAdmin)
 
-def mounted(s: State, props: Props): Unit = { loadMembers(s, props); Emojis.load(); if (props.tab == "members") loadCandidates(s, props) }
+def mounted(s: State, props: Props): Unit = Emojis.load()
 
 def changed(s: State, props: Props, n: ChannelDto): Unit = props.onChanged(n, s.tab.v)
 
 def tab(s: State, props: Props, t: String): Unit = {
   s.tab := t
-  if (t == "members" && s.candidates.v.isEmpty) loadCandidates(s, props)
   if (t == "hooks") loadHooks(s, props)
 }
-
-def loadMembers(s: State, props: Props): Unit = Api.members(props.channel.id).foreach(s.members := _)
 
 def loadHooks(s: State, props: Props): Unit = {
   if (canManage(props)) {
@@ -91,35 +87,6 @@ def leave(props: Props): Unit =
 
 def hide(props: Props): Unit =
   Toasts.report(Api.prefs(props.channel.id, MemberPrefReq(None, None, None, Some(true)))) { _ => props.onClose(()); Store.loadChannels(); Router.go("/") }
-
-def addMember(s: State, props: Props, u: UserBrief): Unit = {
-  s.adding := s.adding.v + u.id
-  val f = Api.addMembers(props.channel.id, List(u.id))
-  f.onComplete(_ => s.adding := s.adding.v - u.id)
-  Toasts.report(f) { _ => Store.forgetMembers(props.channel.id); loadMembers(s, props) }
-}
-
-/** まだ参加していない人の候補（ボットを除く。IdP にいて未ログインの人は検索で出す）. */
-def loadCandidates(s: State, props: Props): Unit = Api.users("", 500).foreach(us => s.candidates := us.filterNot(_.bot))
-
-def nonMembers(s: State): CRV[List[UserBrief]] = computed {
-  val ids = s.members.v.map(_.user.id).toSet
-  val q = s.filter.v.trim.toLowerCase
-  s.candidates.v.filter(u => !ids(u.id) && (q.isEmpty || u.name.toLowerCase.contains(q)))
-}
-
-def addLabel(s: State, u: UserBrief) = s.adding.mapC(a => if (a(u.id)) "追加中…" else "追加")
-def isAdding(s: State, u: UserBrief) = s.adding.mapC(_(u.id))
-
-def removeMember(s: State, props: Props, m: ChannelMemberDto): Unit =
-  Dialog.confirm(s"${m.user.name} さんをチャンネルから外しますか？", "外す") {
-    Toasts.report(Api.delete(s"/api/channels/${props.channel.id}/members/${m.user.id}")) { _ => Store.forgetMembers(props.channel.id); loadMembers(s, props) }
-  }
-
-def setRole(s: State, props: Props, m: ChannelMemberDto): Unit = {
-  val role = if (m.role == ChannelRole.Admin) ChannelRole.Member else ChannelRole.Admin
-  Toasts.report(Api.putUnit(s"/api/channels/${props.channel.id}/members/${m.user.id}/role", SetRoleReq(role).asJson))(_ => loadMembers(s, props))
-}
 
 def addIncoming(s: State, props: Props): Unit =
   if (s.hookName.v.trim.isEmpty) Toasts.show("名前を入力してください", error = true)
@@ -211,24 +178,7 @@ def baseUrl: String = org.scalajs.dom.window.location.origin
     </div>
 
     <div v-if='s.tab.mapC(_ == "members")' class="tabbody">
-      <UserPicker placeholder="追加する人を探す" :search="UserSearch.search" :delay="150" :onPick="p => UserSearch(p).foreach(addMember(s, props, _))" />
-      <div class="members">
-        <div v-for="m in s.members" :key="m.user.id" class="member">
-          <UserAvatar :user="Some(m.user)" :size="26" /><span class="grow">{{ m.user.name }}</span>
-          <span v-if='m.role == "admin"' class="muted small">管理者</span>
-          <button v-if="canManage(props) && !m.user.bot" class="small ghost" @click="setRole(s, props, m)">{{ if (m.role == "admin") "管理者を外す" else "管理者にする" }}</button>
-          <button v-if="canManage(props)" class="small ghost" @click="removeMember(s, props, m)">外す</button>
-        </div>
-      </div>
-      <h3 class="cand-h">まだ参加していない人</h3>
-      <input type="text" class="cand-filter" placeholder="名前で絞り込む" v-model="s.filter">
-      <div class="members">
-        <div v-for="u in nonMembers(s)" :key="u.id" class="member">
-          <UserAvatar :user="Some(u)" :size="26" /><span class="grow">{{ u.name }}</span>
-          <button class="small" :disabled="isAdding(s, u)" @click="addMember(s, props, u)">{{ addLabel(s, u) }}</button>
-        </div>
-        <div v-if="nonMembers(s).mapC(_.isEmpty)" class="muted small">追加できる人はいません。</div>
-      </div>
+      <ChannelMembers :channelId="props.channel.id" :canManage="canManage(props)" />
     </div>
 
     <div v-if='s.tab.mapC(_ == "hooks")' class="tabbody">
@@ -296,10 +246,6 @@ h3 { font-size: .95rem; margin: 1.2rem 0 .3rem; }
 .left { justify-content: flex-start; }
 .danger-zone { display: flex; flex-wrap: wrap; gap: .5rem; }
 .danger { color: var(--danger); border-color: var(--danger); }
-.members { margin-top: .6rem; max-height: 50vh; overflow-y: auto; }
-.cand-h { margin: 1rem 0 .3rem; font-size: .95rem; }
-.cand-filter { width: 100%; }
-.member { display: flex; align-items: center; gap: .5rem; padding: .3rem .2rem; border-bottom: 1px solid var(--line); }
 .hook { display: flex; align-items: center; gap: .5rem; padding: .35rem 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 20rem; }
 .add { gap: .4rem; margin-top: .5rem; flex-wrap: wrap; }
