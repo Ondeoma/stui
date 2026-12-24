@@ -7,7 +7,7 @@ import java.util.UUID
 // ボイスチャンネルの画面の上の部分: いる人（話している人は枠を光らせる）、画面共有、参加・操作のボタン. 下はふつうのチャット
 case class Props(channel: ChannelDto)
 
-case class State(big: RV[Boolean] = RV(false), focus: RV[Option[String]] = RV(None))
+case class State(big: RV[Boolean] = RV(false), focus: RV[Option[String]] = RV(None), devices: RV[Boolean] = RV(false))
 
 def initState() = State()
 
@@ -75,6 +75,7 @@ def bigTitle(s: State) = s.big.mapC(b => if (b) "チャットを広く表示" el
       <span class="muted small">{{ count(props) }}人</span>
       <span v-if="liveOutside(props)" class="live">LIVE</span>
       <span class="grow"></span>
+      <button class="ghost small" title="マイクとスピーカーを選ぶ" @click="s.devices := true">⚙️</button>
       <button v-if="here(props)" class="ghost small" :title="bigTitle(s)" @click="s.big := !s.big.v">{{ bigIcon(s) }}</button>
       <button v-if="joinable(props)" class="primary" :disabled="Voice.joining" @click="Voice.join(props.channel.id)">🔊 参加する</button>
     </div>
@@ -104,6 +105,7 @@ def bigTitle(s: State) = s.big.mapC(b => if (b) "チャットを広く表示" el
     </div>
 
     <div v-if="here(props)" class="ctl"><VoiceControls :large="true" /></div>
+    <VoiceDevicesDialog v-if="s.devices" :onClose="(_: Unit) => s.devices := false" />
   </section>
 </template>
 

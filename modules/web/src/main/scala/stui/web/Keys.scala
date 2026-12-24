@@ -2,11 +2,9 @@ package stui.web
 
 import io.circe.syntax.*
 import io.github.ondeoma.scalactive.components.ComponentManager.*
-import org.scalajs.dom
 import stui.shared.{BadgeMode, UiPrefsDto, UiPrefsReq}
 
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
-import scala.scalajs.js
 
 /**
  * キー操作の表記と、画面の個人設定（Enter で送るか・未読の数え方・タブ機能）.
@@ -14,16 +12,8 @@ import scala.scalajs.js
  */
 object Keys {
 
-  /** Mac か（userAgentData があればそれを、なければ platform・userAgent を見る）. */
-  val mac: Boolean = scala.util.Try {
-    val nav = dom.window.navigator.asInstanceOf[js.Dynamic]
-    val p =
-      Option(nav.userAgentData).filterNot(js.isUndefined).flatMap(d => Option(d.platform).filterNot(js.isUndefined))
-        .map(_.toString).filter(_.nonEmpty)
-        .orElse(Option(nav.platform).filterNot(js.isUndefined).map(_.toString))
-        .getOrElse("") + " " + dom.window.navigator.userAgent
-    p.contains("Mac") || p.contains("iPhone") || p.contains("iPad")
-  }.getOrElse(false)
+  /** Mac か（iPhone・iPad を含む）. */
+  val mac: Boolean = sbirds.web.Platform.apple
 
   /** 修飾キーの名前（Ctrl / Cmd）. */
   val mod: String = if (mac) "Cmd" else "Ctrl"

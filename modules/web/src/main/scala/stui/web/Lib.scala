@@ -19,6 +19,7 @@ export sbirds.web.{
   Opt,
   Person,
   Pwa,
+  ScreenCapture,
   Toasts
 }
 

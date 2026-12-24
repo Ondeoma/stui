@@ -69,6 +69,7 @@ object Voice {
   private def mediaDevices: js.Dynamic = dom.window.navigator.asInstanceOf[js.Dynamic].mediaDevices
   private def tracks(s: js.Dynamic, kind: String): List[js.Dynamic] =
     s.getTracks().asInstanceOf[js.Array[js.Dynamic]].toList.filter(_.kind.asInstanceOf[String] == kind)
+  private def stopTracks(s: js.Dynamic): Unit = s.getTracks().asInstanceOf[js.Array[js.Dynamic]].foreach(_.stop())
   private def promise[A](p: js.Dynamic): Future[A] = p.asInstanceOf[js.Promise[A]].toFuture
 
   // ---------------------------------------------------------------- 顔ぶれ
@@ -138,24 +139,85 @@ object Voice {
     }
   }
 
-  /** マイクを開く（使えなければ聞くだけで入る）. */
+  /** マイクを開く（使えなければ聞くだけで入る. 選んだ機器が外れていれば既定のもの）. */
   private def openMic(): Future[Unit] =
-    if (js.isUndefined(mediaDevices) || js.isUndefined(mediaDevices.getUserMedia)) {
+    if (!AudioDevices.available) {
       noMic := true
       Toasts.show("このブラウザではマイクを使えません（聞くだけで参加します）")
       Future.unit
     } else
-      promise[js.Dynamic](mediaDevices.getUserMedia(js.Dynamic.literal(
-        audio = js.Dynamic.literal(echoCancellation = true, noiseSuppression = true, autoGainControl = true),
-        video = false
-      ))).map { s =>
-        mic = Some(s)
-        noMic := false
-        watchSpeaking(None, s)
-      }.recover { case e =>
+      AudioDevices.openMic(AudioDevices.mic.v, strict = false).map(setMic).recover { case e =>
         noMic := true
-        Toasts.show(s"マイクを使えません（聞くだけで参加します）: ${Option(e.getMessage).getOrElse(e.toString)}", error = true)
+        Toasts.show(s"マイクを使えません（聞くだけで参加します）: ${AudioDevices.reason(e)}", error = true)
       }
+
+  /** 使うマイクを s にする（前のマイクは止める）. 通話中の相手には、つないだまま送る音だけを差し替える. */
+  private def setMic(s: js.Dynamic): Unit = {
+    val before = mic
+    mic = Some(s)
+    noMic := false
+    applyMute()
+    peers.values.foreach(_.sendMic(s))
+    before.foreach(stopTracks)
+    watchSpeaking(None, s)
+    // 使っているマイクが抜かれた（自分で止めたときは呼ばれない）
+    tracks(s, "audio").foreach(_.onended = (_: js.Any) => if (mic.contains(s) && conn.isDefined) micLost())
+  }
+
+  private def micLost(): Unit =
+    AudioDevices.openMic(AudioDevices.mic.v, strict = false).onComplete {
+      case scala.util.Success(s) =>
+        if (conn.isEmpty) stopTracks(s)
+        else { setMic(s); Toasts.show("マイクが外れたため、使える別のマイクに切り替えました") }
+      case scala.util.Failure(e) =>
+        if (conn.isDefined) {
+          noMic := true
+          sendState()
+          Toasts.show(s"マイクが外れました: ${AudioDevices.reason(e)}", error = true)
+        }
+    }
+
+  /** 切り替えの番号（続けて選んだとき、最後に選んだものだけを使う）. */
+  private var micSeq = 0
+
+  /** マイクを選ぶ（空なら既定）. 通話中ならすぐ切り替え、開けなければ元のマイクのままにする. */
+  def useMic(id: String): Unit = {
+    val before = AudioDevices.savedMic
+    AudioDevices.rememberMic(id)
+    micSeq += 1
+    val seq = micSeq
+    if (conn.isDefined) AudioDevices.openMic(id, strict = true).onComplete {
+      case scala.util.Success(s) =>
+        if (seq != micSeq || conn.isEmpty) stopTracks(s) else { setMic(s); sendState() }
+      case scala.util.Failure(e) =>
+        if (seq == micSeq) {
+          AudioDevices.rememberMic(before)
+          Toasts.show(s"マイクを切り替えられませんでした: ${AudioDevices.reason(e)}", error = true)
+        }
+    }
+  }
+
+  /** スピーカーを選ぶ（空なら既定）. */
+  def useSpeaker(id: String): Unit = {
+    AudioDevices.rememberSpeaker(id)
+    applySink()
+  }
+
+  /** 相手の声と入退室の音を、選んだスピーカーから出す. */
+  private def applySink(): Unit = {
+    audioEls.values.foreach(el => sink(el.asInstanceOf[js.Dynamic]))
+    audioCtx.foreach(sink)
+  }
+
+  private def sink(target: js.Dynamic): Unit = {
+    val id = AudioDevices.sinkId
+    if (!js.isUndefined(target.setSinkId) && s"${target.sinkId}" != id)
+      Try(promise[Unit](target.setSinkId(id))).foreach(_.failed.foreach { e =>
+        Toasts.show(s"スピーカーを切り替えられませんでした: ${AudioDevices.reason(e)}", error = true)
+      })
+  }
+
+  AudioDevices.onChange(() => applySink())
 
   /** 出る. */
   def leave(sound: Boolean = true): Unit = {
@@ -189,7 +251,7 @@ object Voice {
   }
 
   private def stopMic(): Unit = {
-    mic.foreach(s => s.getTracks().asInstanceOf[js.Array[js.Dynamic]].foreach(_.stop()))
+    mic.foreach(stopTracks)
     mic = None
   }
 
@@ -218,30 +280,27 @@ object Voice {
     audioEls.values.foreach(_.muted = deafened.v)
   }
 
-  def canShare: Boolean = !js.isUndefined(mediaDevices) && !js.isUndefined(mediaDevices.getDisplayMedia)
+  def canShare: Boolean = ScreenCapture.available
 
-  def toggleShare(): Unit = if (sharing.v) stopShare() else startShare()
+  def toggleShare(): Unit = if (sharing.v) stopShare() else ScreenCapture.pick(Prefs, screenVideo)(startShare)
 
-  private def startShare(): Unit =
-    if (!canShare) Toasts.show("このブラウザでは画面共有を使えません", error = true)
-    else
-      promise[js.Dynamic](mediaDevices.getDisplayMedia(js.Dynamic.literal(
-        video = js.Dynamic.literal(frameRate = js.Dynamic.literal(ideal = 30, max = 30)),
-        audio = true
-      ))).foreach { s =>
-        if (conn.isEmpty) s.getTracks().asInstanceOf[js.Array[js.Dynamic]].foreach(_.stop())
-        else {
-          screen = Some(s)
-          // ブラウザの「共有を停止」で止めたとき
-          tracks(s, "video").foreach { t =>
-            t.contentHint = "detail"
-            t.onended = (_: js.Any) => stopShare()
-          }
-          peers.values.foreach(_.addScreen(s))
-          sharing := true
-          sendState()
-        }
+  private def screenVideo = js.Dynamic.literal(frameRate = js.Dynamic.literal(ideal = 30, max = 30))
+
+  private def startShare(s: js.Dynamic): Unit =
+    // 選んでいる間にボイスチャンネルから出た・もう共有している
+    if (conn.isEmpty || sharing.v) stopTracks(s)
+    else {
+      screen = Some(s)
+      // ブラウザの「共有を停止」で止めたとき
+      tracks(s, "video").foreach { t =>
+        t.contentHint = "detail"
+        t.onended = (_: js.Any) => stopShare()
       }
+      peers.values.foreach(_.addScreen(s))
+      sharing := true
+      sendState()
+      ScreenCapture.watchFrames(s, () => screen.contains(s))
+    }
 
   def stopShare(): Unit = if (sharing.v) {
     stopShareTracks()
@@ -251,7 +310,7 @@ object Voice {
 
   private def stopShareTracks(): Unit = {
     peers.values.foreach(_.removeScreen())
-    screen.foreach(s => s.getTracks().asInstanceOf[js.Array[js.Dynamic]].foreach(_.stop()))
+    screen.foreach(stopTracks)
     screen = None
   }
 
@@ -312,6 +371,7 @@ object Voice {
       el.muted = deafened.v
       el.style.display = "none"
       dom.document.body.appendChild(el)
+      sink(el.asInstanceOf[js.Dynamic])
       audioEls += key -> el
     }
     if (track.kind.asInstanceOf[String] == "video") {
@@ -336,6 +396,7 @@ object Voice {
     private var ignoreOffer = false
     private var chain: Future[Unit] = Future.unit
     private var screenTx: List[js.Dynamic] = Nil
+    private var micTx: Option[js.Dynamic] = None
 
     pc.onnegotiationneeded = (_: js.Any) => {
       makingOffer = true
@@ -364,7 +425,7 @@ object Voice {
     )
 
     // 自分のマイク（オン・オフはトラックの enabled で切り替え、交渉し直さない）と、共有中の画面を送る
-    mic.foreach(s => tracks(s, "audio").foreach(t => pc.addTrack(t, s)))
+    mic.foreach(sendMic)
     screen.foreach(addScreen)
 
     private def signal(d: js.Dynamic): Unit = parse(js.JSON.stringify(d)).foreach(j => send(id, j))
@@ -394,6 +455,16 @@ object Voice {
       else Future.unit
     }
 
+    /** マイクを送る（もう送っていれば、交渉し直さずに差し替える）. */
+    def sendMic(s: js.Dynamic): Unit = tracks(s, "audio").headOption.foreach { t =>
+      micTx match {
+        case Some(tx) => promise[Unit](tx.replaceTrack(t)).failed.foreach(e =>
+            dom.console.warn(s"voice: replaceTrack failed: $e")
+          )
+        case None => micTx = Some(pc.addTrack(t, s))
+      }
+    }
+
     def addScreen(s: js.Dynamic): Unit =
       screenTx = s.getTracks().asInstanceOf[js.Array[js.Dynamic]].toList.map(t => pc.addTrack(t, s))
 
@@ -419,7 +490,7 @@ object Voice {
       val C = if (!js.isUndefined(js.Dynamic.global.AudioContext)) js.Dynamic.global.AudioContext
       else js.Dynamic.global.webkitAudioContext
       js.Dynamic.newInstance(C)()
-    }.toOption
+    }.toOption.map { c => sink(c); c }
     audioCtx.foreach(c => if (c.state.asInstanceOf[String] == "suspended") c.resume())
     audioCtx
   }
