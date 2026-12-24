@@ -1,7 +1,6 @@
 package stui.api
 
 import cats.effect.*
-import io.circe.Json
 import io.circe.syntax.*
 import org.http4s.*
 import sbirds.shared.RecentEmojiReq

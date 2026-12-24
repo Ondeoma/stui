@@ -659,31 +659,34 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
       .map(_.map(r => (r._1, ChannelBrief(r._2, r._3, r._4), r._5, r._6.take(200))))
   )
 
-  /** リマインダー・定期メッセージで表示するメッセージの概要。 */
-  def ref(id: UUID): ConnectionIO[Option[MessageRefDto]] =
-    sql"""select m.id, c.id, c.name, c.kind, u.id, u.name, u.avatar_url, u.is_bot, m.body_text, m.root_id from message m
-          join channel c on c.id = m.channel_id left join app_user u on u.id = m.author_id where m.id = $id"""
-      .query[(
-        UUID,
-        UUID,
-        String,
-        String,
-        Option[UUID],
-        Option[String],
-        Option[String],
-        Option[Boolean],
-        String,
-        Option[UUID]
-      )].option
-      .map(_.map(r =>
-        MessageRefDto(
-          r._1,
-          ChannelBrief(r._2, r._3, r._4),
-          (r._5, r._6).mapN((i, n) => UserBrief(i, n, r._7, r._8.getOrElse(false))),
-          r._9.take(200),
-          r._10
-        )
-      ))
+  /** リマインダー・Todo に添えるメッセージの概要（消したメッセージは含めない）。 */
+  def refs(ids: List[UUID]): ConnectionIO[Map[UUID, MessageRefDto]] =
+    if ids.isEmpty then Map.empty[UUID, MessageRefDto].pure[ConnectionIO]
+    else
+      sql"""select m.id, c.id, c.name, c.kind, u.id, u.name, u.avatar_url, u.is_bot, m.body_text, m.root_id from message m
+            join channel c on c.id = m.channel_id left join app_user u on u.id = m.author_id
+            where m.id = any(${ids.distinct.toArray}) and m.deleted_at is null"""
+        .query[(
+          UUID,
+          UUID,
+          String,
+          String,
+          Option[UUID],
+          Option[String],
+          Option[String],
+          Option[Boolean],
+          String,
+          Option[UUID]
+        )].to[List]
+        .map(_.map(r =>
+          r._1 -> MessageRefDto(
+            r._1,
+            ChannelBrief(r._2, r._3, r._4),
+            (r._5, r._6).mapN((i, n) => UserBrief(i, n, r._7, r._8.getOrElse(false))),
+            r._9.take(200),
+            r._10
+          )
+        ).toMap)
 }
 
 /** 添付ファイルの URL。 */

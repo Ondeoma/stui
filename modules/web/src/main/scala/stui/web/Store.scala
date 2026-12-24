@@ -173,8 +173,8 @@ object Store {
   /** 表示中のチャンネルを知らせる（参加していない公開チャンネルの変更も受け取る）. */
   def view(id: Option[UUID]): Unit = if (viewing != id) {
     viewing = id
-    val watch = id.filterNot(i => channel(i).exists(_.member))
-    if (watch != streamWatch) { stream.foreach(_.close()); stream = None; connect() }
+    // 見ている公開チャンネルが変わっていれば、つなぎ直す
+    connect()
     if (id.flatMap(channel).exists(_.voice) || watch.isDefined) Voice.reload()
   }
 
@@ -185,7 +185,6 @@ object Store {
   /** 変更を確認する. */
   def poll(): Unit = if (me.v.isDefined && !polling) {
     polling = true
-    lastPoll = js.Date.now()
     // 最初は今の最新の番号を読み位置にする（since=0 で問い合わせると、古い順に 500 件を読み、その最後の番号を読み位置にしてしまい、
     // 次の問い合わせで古い変更を新しい変更として受け取る）
     if (since == 0L) Api.latestEvent().onComplete { r =>
@@ -292,31 +291,28 @@ object Store {
 
   // ---------------------------------------------------------------- 即時の反映（SSE）
 
-  private var stream: Option[dom.EventSource] = None
-  private var streamWatch: Option[UUID] = None
-  private var pending: Option[Int] = None
-  private var lastPoll = 0.0
+  /** 見ている公開チャンネル（参加していないので、指定しないと変更が届かない）. */
+  private def watch: Option[UUID] = viewing.filterNot(i => channel(i).exists(_.member))
 
-  /** 知らせが続けて届いてもまとめて1回だけ取りに行く. */
-  private def soon(): Unit =
-    if (pending.isEmpty) pending = Some(dom.window.setTimeout(() => { pending = None; poll() }, 120))
+  private val live = new sbirds.web.LiveStream(
+    () => Option.when(me.v.isDefined)("/api/stream" + watch.fold("")(w => s"?watch=$w")),
+    () => poll(),
+    on = Map(
+      // オンラインの人の変化・ほかの人の入力中（中身ごと届く）
+      "presence" -> (d => Presence.onPresence(d)),
+      "typing" -> (d => Presence.onTyping(d)),
+      // ボイスチャンネルの接続の取り決め（中身ごと届く）
+      "voice-signal" -> (d => Voice.onSignal(d))
+    ),
+    onOpen = () => { Voice.reload(); Presence.load() },
+    // まだ見えない番号があれば、知らせを待たずに読み直す（別のノードの変更が後からコミットされた分）
+    stale = () => gaps.nonEmpty,
+    delay = 120,
+    tick = 10000
+  )
 
-  private def live: Boolean = stream.exists(_.readyState == dom.EventSource.OPEN)
-
-  def connect(): Unit = if (me.v.isDefined && stream.isEmpty) {
-    val watch = viewing.filterNot(i => channel(i).exists(_.member))
-    val es = new dom.EventSource("/api/stream" + watch.fold("")(w => s"?watch=$w"))
-    es.addEventListener("change", (_: dom.MessageEvent) => soon())
-    es.addEventListener("notify", (_: dom.MessageEvent) => soon())
-    // つなぎ直したときは取りこぼしを確かめる
-    es.addEventListener("open", (_: dom.Event) => { soon(); Voice.reload(); Presence.load() })
-    // オンラインの人の変化・ほかの人の入力中（中身ごと届く）
-    es.addEventListener("presence", (e: dom.MessageEvent) => Presence.onPresence(e.data.toString))
-    es.addEventListener("typing", (e: dom.MessageEvent) => Presence.onTyping(e.data.toString))
-    // ボイスチャンネルの接続の取り決め（中身ごと届く）
-    es.addEventListener("voice-signal", (e: dom.MessageEvent) => Voice.onSignal(e.data.toString))
-    stream = Some(es)
-    streamWatch = watch
+  def connect(): Unit = if (me.v.isDefined) {
+    live.connect()
     if (!pushPrefsLoaded) {
       pushPrefsLoaded = true
       Api.get[PushPrefsDto]("/api/me/push-prefs").foreach(p => setWhileViewing(p.whileViewing))
@@ -324,24 +320,8 @@ object Store {
   }
 
   def startSync(): Unit = {
-    // SSE でつながっている間は、念のため60秒ごとにだけ確認する
-    dom.window.setInterval(
-      () => {
-        // サーバーに断られて（503・429 など）ブラウザがつなぎ直すのをやめた SSE は、作り直す
-        if (stream.exists(_.readyState == dom.EventSource.CLOSED)) { stream = None; connect() }
-        // まだ見えない番号があれば、知らせを待たずに読み直す（別のノードの変更が後からコミットされた分）
-        if (
-          dom.document.visibilityState.toString == "visible" &&
-          (!live || gaps.nonEmpty || js.Date.now() - lastPoll > 60000)
-        )
-          poll()
-      },
-      10000
-    )
-    dom.document.addEventListener(
-      "visibilitychange",
-      (_: dom.Event) => { if (dom.document.visibilityState.toString == "visible") poll(); reportViewing() }
-    )
+    live.start()
+    dom.document.addEventListener("visibilitychange", (_: dom.Event) => reportViewing())
     dom.window.setInterval(() => reportViewing(), 10000)
     List("focus", "blur", "pagehide").foreach(ev =>
       dom.window.addEventListener(ev, (_: dom.Event) => reportViewing())

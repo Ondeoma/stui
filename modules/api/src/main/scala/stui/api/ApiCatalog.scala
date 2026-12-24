@@ -115,6 +115,23 @@ object ApiCatalog {
       "送信の Webhook を作る {channelId?, name, url, events, triggerWords, enabled}（署名の鍵 secret は、この応答でだけ返す）"
     ),
     Endpoint("POST", "/api/hooks/outgoing/{hookId}/secret", "送信の Webhook の署名の鍵を作り直す（新しい鍵は、この応答でだけ返す）"),
+    Endpoint("GET", "/api/todos", "Todo の一覧（?channel= でチャンネルのもの、なければ自分のもの。?done=true で完了も）"),
+    Endpoint(
+      "POST",
+      "/api/todos",
+      "Todo を作る {channelId?, title, note?, messageId?, assigneeId?, dueDate?（yyyy-MM-dd）, dueTime?（HH:mm）, notices?}"
+    ),
+    Endpoint("GET", "/api/todos/{todoId}", "Todo の詳細"),
+    Endpoint(
+      "PATCH",
+      "/api/todos/{todoId}",
+      "Todo を変える {title?, note?, assigneeId?, dueDate?, dueTime?, done?, notices?}"
+    ),
+    Endpoint("DELETE", "/api/todos/{todoId}", "Todo を消す"),
+    Endpoint("GET", "/api/todos/links", "Todo の連携（カレンダー・skea）の状態"),
+    Endpoint("POST", "/api/todos/{todoId}/calendar/{skuaka|google}", "期日を自分のカレンダーに入れる（DELETE で消す）"),
+    Endpoint("GET", "/api/todos/skea/projects", "起票できる skea のプロジェクト"),
+    Endpoint("POST", "/api/todos/{todoId}/skea", "Todo を skea に起票する {projectId}"),
     Endpoint("POST", "/api/apps/notify", "連携サービスからの通知 {text, title?, url?, channel?}（OAuth で発行したトークン）"),
     Endpoint("GET", "/api/admin/users", "ユーザーの一覧（管理者）"),
     Endpoint("PATCH", "/api/admin/users/{userId}", "ユーザーを変える（管理者） {isAdmin?, disabled?}"),

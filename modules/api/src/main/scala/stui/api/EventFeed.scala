@@ -3,8 +3,8 @@ package stui.api
 import cats.effect.*
 import cats.syntax.all.*
 import fs2.Stream
-import cats.effect.std.Queue
-import sbirds.db.{GapCursor, SeenWindow}
+import sbirds.db.FeedLoop
+import sbirds.http.FeedHub
 import stui.core.*
 import stui.db.*
 import stui.shared.{PresenceDto, TypingDto}
@@ -14,56 +14,24 @@ import java.util.UUID
 import scala.concurrent.duration.*
 
 /**
- * 変更の配信（SSE）。各ノードが0.5秒ごとに新しい変更履歴と通知を DB で確かめ、そのノードにつないでいる画面へ知らせる
- * （ノードどうしの連絡は不要。DB がどのノードの変更も持っているため）。
- * 接続ごとに上限付きのキューを持ち、あふれたら捨てる（受け取らない接続があっても、ほかの人への配信を止めない。
- * 画面は次の知らせで /api/changes から追いつく）。ユーザーごとの接続数にも上限がある。
- * 別のノードの書き込みが番号の順にコミットされるとは限らないので、変更履歴は読み位置（GapCursor）のすき間も読み直し、
- * 通知は直近の NotifyWindow の間のものを読み直して、初めてのものだけを配る（取りこぼさない）。
+ * 変更の配信（SSE）。0.5秒ごとに新しい変更履歴と通知を DB で確かめ（FeedLoop）、つないでいる画面へ知らせる（FeedHub）。
+ * あふれて捨てた分は、画面が次の知らせで /api/changes から追いつく。
  */
-final class EventFeed private (messages: MessageStore,
-                               activity: ActivityStore,
-                               subs: Ref[IO, Map[Long, (UUID, Queue[IO, FeedItem])]],
-                               perUser: Ref[IO, Map[UUID, Int]],
-                               ids: Ref[IO, Long]) {
-
-  private val MaxPerUser = 20
-
-  /** 通知を読み直す窓（これより長くかかったトランザクションの通知は、画面の定期の読み直しで追いつく）。 */
-  private val NotifyWindow = 60.seconds
+final class EventFeed private (messages: MessageStore, activity: ActivityStore, hub: FeedHub[FeedItem]) {
 
   /** 届ける。本人宛て（通知・取り決め）は本人の接続だけに入れる（変更はチャンネルの顔ぶれを接続の側で見るので全部に）。 */
-  private def publish(item: FeedItem): IO[Unit] = {
-    val to = item match {
-      case FeedItem.Notified(u) => Some(u)
-      case FeedItem.Signal(u, _) => Some(u)
-      case _: FeedItem.Changed | _: FeedItem.Presence | _: FeedItem.Typing => None
-    }
-    subs.get.flatMap(_.values.toList.traverse_((u, q) => q.tryOffer(item).whenA(to.forall(_ == u))))
+  private def publish(item: FeedItem): IO[Unit] = item match {
+    case FeedItem.Notified(u) => hub.publishTo(u, item)
+    case FeedItem.Signal(u, _) => hub.publishTo(u, item)
+    case _: FeedItem.Changed | _: FeedItem.Presence | _: FeedItem.Typing => hub.publish(item)
   }
 
   def loop: IO[Nothing] =
-    messages.latestEvent.flatMap { start =>
-      def step(cursor: GapCursor, notified: SeenWindow[UUID]): IO[(GapCursor, SeenWindow[UUID])] =
-        for {
-          evs <- messages.eventsAfter(cursor.last, cursor.pending)
-          now <- IO.realTime.map(_.toMillis)
-          (nextCursor, fresh) = cursor.advance(evs.map(_._1), now)
-          _ <- evs.filter(e => fresh.contains(e._1)).traverse_((id, c, u, k) => publish(FeedItem.Changed(c, id, u, k)))
-          ns <- activity.notifiedWithin(NotifyWindow)
-          (nextNotified, freshNs) = notified.advance(ns.map(_._1), now)
-          _ <- ns.filter(n => freshNs.contains(n._1)).map(_._2).distinct.traverse_(u => publish(FeedItem.Notified(u)))
-        } yield (nextCursor, nextNotified)
-      def go(cursor: GapCursor, notified: SeenWindow[UUID]): IO[Nothing] =
-        IO.sleep(500.millis) *> step(cursor, notified).handleErrorWith(e =>
-          sbirds.observe.Log.report(ErrorCode.EventFeedFailed, e.toString, e).as((cursor, notified))
-        )
-          .flatMap((c, n) => go(c, n))
-      // 起動前の通知は配らない（窓の中にあるものを配り済みにしておく）
-      (activity.notifiedWithin(NotifyWindow), IO.realTime.map(_.toMillis)).flatMapN((ns, now) =>
-        go(GapCursor(start), SeenWindow[UUID](NotifyWindow.toMillis).advance(ns.map(_._1), now)._1)
-      )
-    }
+    FeedLoop.run(500.millis, messages.latestEvent, messages.eventsAfter, _._1, activity.notifiedWithin)(
+      _.traverse_((id, c, u, k) => publish(FeedItem.Changed(c, id, u, k))),
+      _.traverse_(u => publish(FeedItem.Notified(u))),
+      e => sbirds.observe.Log.report(ErrorCode.EventFeedFailed, e.toString, e)
+    )
 
   /**
    * ボイスチャンネルの取り決め（SDP・ICE の候補）を配る。0.15秒ごとに最近15秒の行を読み、まだ配っていないものを宛先の人の画面へ送る
@@ -117,7 +85,7 @@ final class EventFeed private (messages: MessageStore,
     def go(tick: Long, seen: Map[Key, java.time.Instant], last: Option[PresenceDto]): IO[Nothing] =
       IO.sleep(500.millis) *>
         {
-          val touch = subs.get.flatMap(m => store.touch(m.values.map(_._1).toList)).whenA(tick % 40 == 0)
+          val touch = hub.users.flatMap(us => store.touch(us.toList)).whenA(tick % 40 == 0)
           val purge = store.purge.whenA(tick % 1200 == 600)
           (touch *> purge *> typing(seen), if tick % 20 == 0 then online(last) else IO.pure(last)).tupled
         }.handleErrorWith(e =>
@@ -129,30 +97,12 @@ final class EventFeed private (messages: MessageStore,
   }
 
   /** 購読する。接続が多すぎれば None。 */
-  def subscribe(user: UUID): IO[Option[Stream[IO, FeedItem]]] =
-    perUser.modify { m =>
-      val n = m.getOrElse(user, 0)
-      if n >= MaxPerUser then (m, false) else (m.updated(user, n + 1), true)
-    }.flatMap {
-      case false => IO.pure(None)
-      case true =>
-        val release = perUser.update(m => m.get(user).fold(m)(n => if n <= 1 then m - user else m.updated(user, n - 1)))
-        Some(Stream.bracket(
-          (Queue.dropping[IO, FeedItem](1024), ids.getAndUpdate(_ + 1)).tupled.flatTap((q, id) =>
-            subs.update(_ + (id -> (user -> q)))
-          )
-        )((_, id) => subs.update(_ - id) *> release).flatMap((q, _) => Stream.fromQueueUnterminated(q))).pure[IO]
-    }
+  def subscribe(user: UUID): IO[Option[Stream[IO, FeedItem]]] = hub.subscribe(user)
 }
 
 object EventFeed {
   def apply(messages: MessageStore, activity: ActivityStore): IO[EventFeed] =
-    (
-      Ref.of[IO, Map[Long, (UUID, Queue[IO, FeedItem])]](Map.empty),
-      Ref.of[IO, Map[UUID, Int]](Map.empty),
-      Ref.of[IO, Long](0L)
-    )
-      .mapN(new EventFeed(messages, activity, _, _, _))
+    FeedHub[FeedItem]().map(new EventFeed(messages, activity, _))
 }
 
 /** オンライン・入力中の印の時間. */

@@ -5,8 +5,8 @@ import org.scalajs.dom
 
 // タブ機能（個人設定で入れた人だけ）: 画面の上部のタブの列. 押して切り替え、× で閉じ、ドラッグで並べ替える.
 // 今のタブは目立たせ、未読のある会話のタブには印（メンションは数）を付ける. 状態は Tabs.
-case class State(dragging: RV[Option[Int]] = RV(None),
-                 over: RV[Option[Option[Int]]] = RV(None))
+// 落とし先は「このタブの前」（None は末尾）
+case class State(dnd: DragDrop[Int, Option[Int]] = useDragDrop())
 
 def initState() = State()
 
@@ -22,8 +22,8 @@ def cls(s: State, t: TabItem) = computed {
     "tab",
     if (l.current == t.id) "active" else "",
     if (u) "unread" else "",
-    if (s.over.v.contains(Some(t.id))) "drop-before" else "",
-    if (s.dragging.v.contains(t.id)) "dragging" else ""
+    if (s.dnd.isOver(Some(t.id))) "drop-before" else "",
+    if (s.dnd.isDragging(t.id)) "dragging" else ""
   ).filter(_.nonEmpty).mkString(" ")
 }
 def title(t: TabItem) = computed { Store.channels.v; Tabs.title(t) }
@@ -31,20 +31,7 @@ def mentions(t: TabItem) = computed { Store.channels.v; Tabs.list.v; Tabs.unread
 def mentionLabel(t: TabItem) = mentions(t).mapC(n => if (n > 99) "99+" else n.toString)
 def hasMentions(t: TabItem) = mentions(t).mapC(_ > 0)
 
-def dragStart(s: State, t: TabItem, e: dom.Event): Unit = {
-  e.asInstanceOf[dom.DragEvent].dataTransfer.setData("text/plain", t.id.toString)
-  s.dragging := Some(t.id)
-}
-def dragOver(s: State, before: Option[Int], e: dom.Event): Unit = if (s.dragging.v.isDefined) {
-  e.preventDefault(); e.stopPropagation()
-  if (s.over.v != Some(before)) s.over := Some(before)
-}
-def drop(s: State, e: dom.Event): Unit = {
-  e.preventDefault()
-  for { id <- s.dragging.v; b <- s.over.v } Tabs.move(id, b.filterNot(_ == id))
-  endDrag(s)
-}
-def endDrag(s: State): Unit = { s.dragging := None; s.over := None }
+def drop(s: State, e: dom.Event): Unit = s.dnd.drop(e)((id, before) => Tabs.move(id, before.filterNot(_ == id)))
 
 /** 中ボタンで閉じる. */
 def aux(t: TabItem, e: dom.Event): Unit =
@@ -52,9 +39,9 @@ def aux(t: TabItem, e: dom.Event): Unit =
 </script>
 
 <template>
-  <nav v-if="show" class="tabbar" role="tablist" @dragover="dragOver(s, None, event)" @drop="drop(s, event)">
+  <nav v-if="show" class="tabbar" role="tablist" @dragover="s.dnd.over(None, event)" @drop="drop(s, event)">
     <div v-for="t in tabs" :key="t.id.toString" :class="cls(s, t)" role="tab" :title="title(t).v" draggable="true"
-      @dragstart="dragStart(s, t, event)" @dragend="endDrag(s)" @dragover="dragOver(s, Some(t.id), event)"
+      @dragstart="s.dnd.start(t.id, event)" @dragend="s.dnd.end()" @dragover="s.dnd.over(Some(t.id), event)"
       @click="Tabs.go(t)" @mousedown="aux(t, event)">
       <span class="name">{{ title(t) }}</span>
       <span v-if="hasMentions(t)" class="badge">{{ mentionLabel(t) }}</span>

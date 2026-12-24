@@ -1,7 +1,6 @@
 <script lang="scala">
 import stui.web.*
 import stui.web.parts.*
-import stui.shared.*
 
 import java.util.UUID
 

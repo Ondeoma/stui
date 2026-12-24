@@ -155,8 +155,8 @@ def me(u: UserDto): Boolean = Store.myId.contains(u.id)
               <td class="small">{{ u.email.getOrElse("") }}</td>
               <td class="small">{{ u.groups.mkString(", ") }}</td>
               <td class="small">{{ u.lastLoginAt.map(Fmt.ago).getOrElse("") }}</td>
-              <td><input type="checkbox" :checked="u.isAdmin" :disabled="me(u)" @change="setUser(s, u, Some(Dom.checked(event)), None)"></td>
-              <td><input type="checkbox" :checked="u.disabled" :disabled="me(u)" @change="setUser(s, u, None, Some(Dom.checked(event)))"></td>
+              <td><input type="checkbox" :checked="u.isAdmin" :disabled="me(u)" @change="setUser(s, u, Some(event.checked), None)"></td>
+              <td><input type="checkbox" :checked="u.disabled" :disabled="me(u)" @change="setUser(s, u, None, Some(event.checked))"></td>
             </tr>
           </tbody>
         </table>
@@ -227,7 +227,7 @@ def me(u: UserDto): Boolean = Store.myId.contains(u.id)
         <form v-if="isJoinFor(s, a)" class="sub" @submit.prevent="join(s, a)">
           <div class="joinlist">
             <label v-for="c in joinable(s, a)" :key="c.id" class="small check">
-              <input type="checkbox" @change="toggleJoin(s, c, Dom.checked(event))"> {{ Store.prefix(c.kind) }}{{ c.name }}</label>
+              <input type="checkbox" @change="toggleJoin(s, c, event.checked)"> {{ Store.prefix(c.kind) }}{{ c.name }}</label>
           </div>
           <div class="row"><button type="submit" class="small primary">参加させる</button><button type="button" class="small" @click="s.joinFor := None">やめる</button></div>
         </form>

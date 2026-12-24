@@ -39,10 +39,10 @@ def label(d: Day): String = WorkHours.dayLabel(d.day)
 
 <template>
   <div class="work-hours">
-    <label class="check"><input type="checkbox" :checked="s.enabled.v" @change="s.enabled := Dom.checked(event)"> 営業時間を使う（営業時間外のプッシュ通知は溜めておき、営業時間に入ったらまとめて送ります）</label>
+    <label class="check"><input type="checkbox" :checked="s.enabled.v" @change="s.enabled := event.checked"> 営業時間を使う（営業時間外のプッシュ通知は溜めておき、営業時間に入ったらまとめて送ります）</label>
     <div v-if="s.enabled" class="work-days">
       <div v-for="d in s.days" class="work-day">
-        <label class="check"><input type="checkbox" :checked="d.on.v" @change="d.on := Dom.checked(event)"> {{ label(d) }}</label>
+        <label class="check"><input type="checkbox" :checked="d.on.v" @change="d.on := event.checked"> {{ label(d) }}</label>
         <input type="time" v-model="d.start" :disabled="!d.on.v"><span class="muted">〜</span><input type="time" v-model="d.end" :disabled="!d.on.v">
       </div>
       <p class="muted small">チェックの無い曜日は休み（一日中送りません）。時刻は個人設定のタイムゾーンで数えます。画面で読んだ通知は、営業時間に入っても送りません。</p>

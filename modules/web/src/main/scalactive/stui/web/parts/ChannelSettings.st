@@ -190,7 +190,7 @@ def baseUrl: String = org.scalajs.dom.window.location.origin
           <div class="muted small">この URL は今だけ表示されます。控えておいてください。</div>
         </div>
         <div v-for="h in s.incoming" :key="h.id" class="hook">
-          <select class="ic-sel" title="アイコン" @change="setIcon(s, props, h, Dom.value(event))">
+          <select class="ic-sel" title="アイコン" @change="setIcon(s, props, h, event.value)">
             <option v-for="i in selectIcons" :value="i._1" :selected='h.iconEmoji.getOrElse("🤖") == i._1'>{{ i._2 }}</option>
           </select>
           <b>{{ h.name }}</b><span class="muted small">{{ baseUrl }}/hooks/{{ h.tokenHint }}…</span><span class="grow"></span>

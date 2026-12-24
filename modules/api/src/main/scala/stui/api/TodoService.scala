@@ -182,6 +182,10 @@ final class TodoService(store: TodoStore,
 
   def linkStatus(s: AuthSession): IO[TodoLinksDto] = links.status(s.user.id)
 
+  /** その人が今も見られる Todo か（チャンネルの Todo は、非公開チャンネルから外されると見られない）. */
+  private def seenBy(t: TodoRow, user: UUID): IO[Boolean] =
+    t.channelId.fold(IO.pure(true))(c => channels.access(c, user).map(_.exists((ch, m) => m.isDefined || ch.isPublic)))
+
   /**
    * 担当（いなければ作った人）が個人設定で「期日をカレンダーに入れる」にしていれば、連携しているカレンダーに予定を入れる
    * （入れてあるものは作り直さない. 届かなくても Todo の変更は止めない）.
@@ -189,7 +193,7 @@ final class TodoService(store: TodoStore,
   private def autoAdd(t: TodoRow): IO[Unit] = {
     val to = t.recipient
     IO.whenA(t.dueDate.isDefined && t.doneAt.isEmpty)(
-      store.autoCalendar(to).flatMap(on =>
+      (store.autoCalendar(to), seenBy(t, to)).mapN(_ && _).flatMap(on =>
         IO.whenA(on)(
           (links.status(to), store.timezone(to)).tupled.flatMap { (st, tz) =>
             val ps = List(TodoCalendar.Skuaka -> st.skuaka, TodoCalendar.Google -> st.google).collect {
@@ -214,10 +218,12 @@ final class TodoService(store: TodoStore,
   private def removeEvents(es: IO[List[TodoEventRow]]): IO[Unit] =
     es.flatMap(_.parTraverse_(e => links.deleteEvent(e) *> store.deleteEvent(e.todoId, e.userId, e.provider)))
 
-  /** その Todo の予定（入れた人ごと）を直す. 時刻は担当者のタイムゾーン. */
+  /** その Todo の予定（入れた人ごと）を直す. 時刻は担当者のタイムゾーン. 見られなくなった人の予定は、直さずに消す. */
   private def syncEvents(t: TodoRow): IO[Unit] =
-    store.events(t.id).flatMap(es =>
-      store.timezone(t.recipient).flatMap(tz => es.traverse_(links.syncEvent(_, t, tz)))
+    (store.events(t.id), store.timezone(t.recipient)).flatMapN((es, tz) =>
+      es.traverse_(e =>
+        seenBy(t, e.userId).ifM(links.syncEvent(e, t, tz).void, removeEvents(IO.pure(List(e))))
+      )
     ).handleErrorWith(e => sbirds.observe.Log.report(ErrorCode.TodoLinkFailed, s"予定を直せませんでした: todo=${t.id}", e))
 
   // ---------------------------------------------------------------- 入力の確かめ
@@ -284,9 +290,7 @@ final class TodoService(store: TodoStore,
       val to = t.recipient
       for {
         // チャンネルの Todo は、受け取る人が今も見られるときだけ
-        ok <- t.channelId.fold(IO.pure(true))(c =>
-          channels.access(c, to).map(_.exists((ch, m) => m.isDefined || ch.isPublic))
-        )
+        ok <- seenBy(t, to)
         ch <- t.channelId.flatTraverse(c => channels.access(c, to).map(_.map(_._1)))
         _ <- IO.whenA(ok) {
           for {

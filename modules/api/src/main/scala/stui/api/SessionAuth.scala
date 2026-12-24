@@ -59,6 +59,4 @@ final class SessionAuth(users: UserStore, cfg: ApiConfig, mcp: Option[McpAccessT
   /** claims: LoginResult.sessionClaims（OIDC でログインしたとき. ID トークンそのものは持たない）. */
   def issue(user: User, claims: Option[String] = None): IO[ResponseCookie] =
     cookie.issue((hash, expires) => users.createSession(hash, user.id, expires, claims))
-
-  /** セッションを消す. 返すのは Cookie を消す指示. */
 }

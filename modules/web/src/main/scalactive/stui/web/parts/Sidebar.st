@@ -14,8 +14,7 @@ case class State(showChannels: RV[Boolean] = RV(Prefs.get("side.channels", "1") 
                  showFav: RV[Boolean] = RV(Prefs.get("side.fav", "1") == "1"),
                  showVoice: RV[Boolean] = RV(Prefs.get("side.voice", "1") == "1"),
                  // ドラッグ中のチャンネルと、落とす位置（区分 "chans" か "g:<グループ>" と、その前に入れるチャンネル. None は末尾）
-                 dragging: RV[Option[UUID]] = RV(None),
-                 over: RV[Option[(String, Option[UUID])]] = RV(None))
+                 dnd: DragDrop[UUID, (String, Option[UUID])] = useDragDrop())
 
 def initState() = State()
 
@@ -126,26 +125,12 @@ def channelMenu(c: ChannelDto, zone: String, e: dom.Event): Unit = {
   }
 }
 
-def dragStart(s: State, c: ChannelDto, e: dom.Event): Unit = {
-  e.asInstanceOf[dom.DragEvent].dataTransfer.setData("text/plain", c.id.toString)
-  s.dragging := Some(c.id)
-}
-def dragOver(s: State, zone: String, before: Option[UUID], e: dom.Event): Unit = if (s.dragging.v.isDefined) {
-  e.preventDefault(); e.stopPropagation()
-  val t = Some((zone, before))
-  if (s.over.v != t) s.over := t
-}
-def drop(s: State, zone: String, e: dom.Event): Unit = {
-  e.preventDefault()
-  for { id <- s.dragging.v; (z, b) <- s.over.v if z == zone } moveTo(id, zone, b.filterNot(_ == id))
-  endDrag(s)
-}
-def endDrag(s: State): Unit = { s.dragging := None; s.over := None }
+def drop(s: State, e: dom.Event): Unit = s.dnd.drop(e) { case (id, (zone, before)) => moveTo(id, zone, before.filterNot(_ == id)) }
 /** 行の見た目（落とす位置なら上に線）. */
 def itemCls(s: State, c: ChannelDto, zone: String) = computed {
-  cls(c).v + (if (s.over.v.contains((zone, Some(c.id)))) " drop-before" else "") + (if (s.dragging.v.contains(c.id)) " dragging" else "")
+  cls(c).v + (if (s.dnd.isOver((zone, Some(c.id)))) " drop-before" else "") + (if (s.dnd.isDragging(c.id)) " dragging" else "")
 }
-def zoneCls(s: State, zone: String, base: String) = s.over.mapC(o => if (o.exists(_._1 == zone)) base + " drop-zone" else base)
+def zoneCls(s: State, zone: String, base: String) = s.dnd.target.mapC(o => if (o.exists(_._1 == zone)) base + " drop-zone" else base)
 
 def cls(c: ChannelDto) = Router.href.mapC { h =>
   val active = new org.scalajs.dom.URL(h).pathname.startsWith(s"/c/${c.id}")
@@ -184,7 +169,7 @@ def caret(r: RV[Boolean]) = r.mapC(o => if (o) "▾" else "▸")
       <div class="sec"><button class="sec-btn" @click='toggle(s.showFav, "side.fav")'>{{ caret(s.showFav) }} お気に入り</button></div>
       <template v-if="s.showFav">
         <template v-for="c in favorites" :key="c.id">
-        <a :href='"/c/" + c.id' :class="cls(c)" draggable="true" @dragstart="dragStart(s, c, event)" @dragend="endDrag(s)" @click.prevent="go(c)">
+        <a :href='"/c/" + c.id' :class="cls(c)" draggable="true" @dragstart="s.dnd.start(c.id, event)" @dragend="s.dnd.end()" @click.prevent="go(c)">
           <span v-if="isDm(c)" class="ic"><UserAvatar :user="c.dmUsers.headOption" :size="18" :dot="c.dmUsers.size == 1" /></span>
           <span v-else class="ic">{{ icon(c) }}</span>
           <span class="name">{{ Store.title(c) }}</span>
@@ -196,13 +181,13 @@ def caret(r: RV[Boolean]) = r.mapC(o => if (o) "▾" else "▸")
       </template>
     </template>
 
-    <div v-for="g in groups" :key="g.id" :class='zoneCls(s, "g:" + g.id, "zone")' @dragover='dragOver(s, "g:" + g.id, None, event)' @drop='drop(s, "g:" + g.id, event)'>
+    <div v-for="g in groups" :key="g.id" :class='zoneCls(s, "g:" + g.id, "zone")' @dragover='s.dnd.over(("g:" + g.id, None), event)' @drop="drop(s, event)">
       <div class="sec"><button class="sec-btn" @click="toggleGroup(g)">{{ groupCaret(g) }} {{ g.name }}</button>
         <button class="add" title="グループの操作" @click="groupMenu(g)">⋯</button></div>
       <template v-if="!g.collapsed">
         <template v-for="c in groupChans(g)" :key="c.id">
-          <a :href='"/c/" + c.id' :class='itemCls(s, c, "g:" + g.id)' draggable="true" @dragstart="dragStart(s, c, event)" @dragend="endDrag(s)"
-            @dragover='dragOver(s, "g:" + g.id, Some(c.id), event)' @click.prevent="if (c.voice) goVoice(c) else go(c)">
+          <a :href='"/c/" + c.id' :class='itemCls(s, c, "g:" + g.id)' draggable="true" @dragstart="s.dnd.start(c.id, event)" @dragend="s.dnd.end()"
+            @dragover='s.dnd.over(("g:" + g.id, Some(c.id)), event)' @click.prevent="if (c.voice) goVoice(c) else go(c)">
             <span v-if="isDm(c)" class="ic"><UserAvatar :user="c.dmUsers.headOption" :size="18" :dot="c.dmUsers.size == 1" /></span>
             <span v-else class="ic">{{ icon(c) }}</span>
             <span class="name">{{ channelName(c) }}</span>
@@ -215,12 +200,12 @@ def caret(r: RV[Boolean]) = r.mapC(o => if (o) "▾" else "▸")
       </template>
     </div>
 
-    <div :class='zoneCls(s, "chans", "zone")' @dragover='dragOver(s, "chans", None, event)' @drop='drop(s, "chans", event)'>
+    <div :class='zoneCls(s, "chans", "zone")' @dragover='s.dnd.over(("chans", None), event)' @drop="drop(s, event)">
     <div class="sec"><button class="sec-btn" @click='toggle(s.showChannels, "side.channels")'>{{ caret(s.showChannels) }} チャンネル</button>
       <button class="add" title="チャンネルを作る" @click='Store.dialog := "channel"'>＋</button></div>
     <template v-if="s.showChannels">
-      <a v-for="c in chans" :key="c.id" :href='"/c/" + c.id' :class='itemCls(s, c, "chans")' draggable="true" @dragstart="dragStart(s, c, event)"
-        @dragend="endDrag(s)" @dragover='dragOver(s, "chans", Some(c.id), event)' @click.prevent="go(c)">
+      <a v-for="c in chans" :key="c.id" :href='"/c/" + c.id' :class='itemCls(s, c, "chans")' draggable="true" @dragstart="s.dnd.start(c.id, event)"
+        @dragend="s.dnd.end()" @dragover='s.dnd.over(("chans", Some(c.id)), event)' @click.prevent="go(c)">
         <span class="ic">{{ icon(c) }}</span><span class="name">{{ c.name }}</span>
         <span v-if="c.mentions > 0" class="badge">{{ mentionsOf(c) }}</span>
         <button class="more" title="並べ替え・グループ" @click='channelMenu(c, "chans", event)'>⋯</button>
@@ -234,7 +219,7 @@ def caret(r: RV[Boolean]) = r.mapC(o => if (o) "▾" else "▸")
       <button class="add" title="ボイスチャンネルを作る" @click='Store.dialog := "voice"'>＋</button></div>
     <template v-if="s.showVoice">
       <template v-for="c in voices" :key="c.id">
-        <a :href='"/c/" + c.id' :class="cls(c)" title="入る" draggable="true" @dragstart="dragStart(s, c, event)" @dragend="endDrag(s)" @click.prevent="goVoice(c)">
+        <a :href='"/c/" + c.id' :class="cls(c)" title="入る" draggable="true" @dragstart="s.dnd.start(c.id, event)" @dragend="s.dnd.end()" @click.prevent="goVoice(c)">
           <span class="ic">🔊</span><span class="name">{{ c.name }}</span>
           <span v-if="c.mentions > 0" class="badge">{{ mentionsOf(c) }}</span>
           <button class="more" title="グループへ移す" @click='channelMenu(c, "", event)'>⋯</button>
@@ -247,7 +232,7 @@ def caret(r: RV[Boolean]) = r.mapC(o => if (o) "▾" else "▸")
     <div class="sec"><button class="sec-btn" @click='toggle(s.showDms, "side.dms")'>{{ caret(s.showDms) }} ダイレクトメッセージ</button>
       <button class="add" title="DM を始める" @click='Store.dialog := "dm"'>＋</button></div>
     <template v-if="s.showDms">
-      <a v-for="c in dms" :key="c.id" :href='"/c/" + c.id' :class="cls(c)" draggable="true" @dragstart="dragStart(s, c, event)" @dragend="endDrag(s)" @click.prevent="go(c)">
+      <a v-for="c in dms" :key="c.id" :href='"/c/" + c.id' :class="cls(c)" draggable="true" @dragstart="s.dnd.start(c.id, event)" @dragend="s.dnd.end()" @click.prevent="go(c)">
         <span v-if="isDm(c)" class="ic"><UserAvatar :user="c.dmUsers.headOption" :size="18" :dot="c.dmUsers.size == 1" /></span>
         <span v-else class="ic">{{ icon(c) }}</span>
         <span class="name">{{ Store.title(c) }}</span>

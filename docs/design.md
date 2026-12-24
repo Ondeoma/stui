@@ -200,7 +200,7 @@ stui はチームのためのコミュニケーションツールです（チャ
 
 ## 11. MCP
 
-- `POST /mcp`（Streamable HTTP、JSON 応答）。API キー（Bearer）だけを受け付ける。
+- `POST /mcp`（Streamable HTTP、JSON 応答）。API キー（Bearer）か、sruru が MCP 用に出したアクセストークン（OAuth）を受け付ける。
 - ツール: `get_me`・`list_channels`・`read_channel`・`read_thread`・`post_message`（スレッドへの返信・DM も）・`add_reaction`・`search_messages`・
   `list_threads`・`set_reminder`・`create_meeting`・`list_notifications`、そして画面でできるすべてのための `list_api_endpoints`・`call_api`。
   どのツールも内部で REST API を同じキーで呼ぶので、権限・スコープ・監査は REST API と同じになる。

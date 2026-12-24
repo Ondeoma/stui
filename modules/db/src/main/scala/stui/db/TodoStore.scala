@@ -92,27 +92,29 @@ final class TodoStore(xa: Transactor[IO], messages: MessageStore) extends TxStor
         (Option[UUID], Option[String], Option[String], Option[Boolean]),
         (Option[LocalDate], Option[String], Option[Instant], Option[String], Instant),
         (List[String], List[String], List[String])
-      )].to[List].flatMap(_.traverse { case ((id, cid, cname, ckind, title, note, mid), o, a, d, (ns, eps, eus)) =>
-        mid.flatTraverse(messages.ref).map(m =>
-          TodoDto(
-            id,
-            (cid, cname, ckind).mapN(ChannelBrief(_, _, _)),
-            title,
-            note,
-            m,
-            UserBrief(o._1, o._2, o._3, o._4),
-            (a._1, a._2).mapN((i, n) => UserBrief(i, n, a._3, a._4.getOrElse(false))),
-            d._1.map(_.toString),
-            d._2,
-            d._3.isDefined,
-            d._3,
-            d._4,
-            ns,
-            eps.zip(eus).map((p, u) => TodoEventDto(p, Option(u).filter(_.nonEmpty))),
-            d._5
-          )
+      )].to[List].flatMap(rows =>
+        messages.refs(rows.flatMap(_._1._7)).map(refs =>
+          rows.map { case ((id, cid, cname, ckind, title, note, mid), o, a, d, (ns, eps, eus)) =>
+            TodoDto(
+              id,
+              (cid, cname, ckind).mapN(ChannelBrief(_, _, _)),
+              title,
+              note,
+              mid.flatMap(refs.get),
+              UserBrief(o._1, o._2, o._3, o._4),
+              (a._1, a._2).mapN((i, n) => UserBrief(i, n, a._3, a._4.getOrElse(false))),
+              d._1.map(_.toString),
+              d._2,
+              d._3.isDefined,
+              d._3,
+              d._4,
+              ns,
+              eps.zip(eus).map((p, u) => TodoEventDto(p, Option(u).filter(_.nonEmpty))),
+              d._5
+            )
+          }
         )
-      })
+      )
     }
 
   /** 作る（チャンネルの Todo なら変更履歴も残す）. */

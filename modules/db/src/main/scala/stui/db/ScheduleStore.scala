@@ -50,9 +50,11 @@ final class ScheduleStore(xa: Transactor[IO], messages: MessageStore) extends Tx
       Boolean,
       Boolean,
       Instant
-    )].to[List].flatMap(_.traverse(r =>
-      r._4.flatTraverse(messages.ref).map(m => ReminderDto(r._1, r._2, r._3, m, r._5, r._6, r._7))
-    )))
+    )].to[List].flatMap(rows =>
+      messages.refs(rows.flatMap(_._4)).map(refs =>
+        rows.map(r => ReminderDto(r._1, r._2, r._3, r._4.flatMap(refs.get), r._5, r._6, r._7))
+      )
+    ))
 
   def createReminder(userId: UUID, text: String, messageId: Option[UUID], at: Instant): IO[UUID] = tx {
     val id = UUID.randomUUID()

@@ -202,7 +202,7 @@ def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
         <span class="muted small">{{ Keys.badgeMode.mapC(BadgeMode.describe) }}</span>
       </div>
       <div class="field"><span>タブ機能</span>
-        <label class="check"><input type="checkbox" :checked="Keys.tabs.v" @change="Keys.setTabs(Dom.checked(event))"> 画面の上部にタブの列を出し、チャンネル・DM・スレッドをタブで開いておく</label>
+        <label class="check"><input type="checkbox" :checked="Keys.tabs.v" @change="Keys.setTabs(event.checked)"> 画面の上部にタブの列を出し、チャンネル・DM・スレッドをタブで開いておく</label>
         <span class="muted small">プッシュ通知やメールなどのリンクから開いた会話や、サイドバーを {{ Keys.mod }}+クリックしたチャンネルは新しいタブで開きます。開いているタブはこの端末に記憶します。</span>
         <div v-if="Keys.tabs" class="sub"><span class="small">プッシュ通知を押したとき</span>
           <div class="chips">
@@ -216,21 +216,21 @@ def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
 
     <section class="panel">
       <h2>通知</h2>
-      <label class="check"><input type="checkbox" :checked="s.desktop.v" @change="setDesktop(s, Dom.checked(event))"> 画面を開いていないとき、デスクトップに通知を出す（この端末）</label>
+      <label class="check"><input type="checkbox" :checked="s.desktop.v" @change="setDesktop(s, event.checked)"> 画面を開いていないとき、デスクトップに通知を出す（この端末）</label>
       <p><PushToggle /></p>
-      <label class="check"><input type="checkbox" :checked="s.whileViewing.v" @change="setWhileViewing(s, Dom.checked(event))"> 画面を見ているときもプッシュ通知を送る（オフにすると、stui の画面を見ている間は、どの端末にもプッシュ通知を送りません）</label>
+      <label class="check"><input type="checkbox" :checked="s.whileViewing.v" @change="setWhileViewing(s, event.checked)"> 画面を見ているときもプッシュ通知を送る（オフにすると、stui の画面を見ている間は、どの端末にもプッシュ通知を送りません）</label>
       <h3>営業時間（プッシュ通知を送る時間）</h3>
       <WorkHoursSettings />
       <p class="muted small">チャンネルごとの通知（すべて・メンションだけ・通知しない・ミュート）は、各チャンネルの ⚙ から変えられます。
         メールは、通知を受けてから少し待っても画面で読まれなかったときだけ送ります。メールでも受け取る種類を選んでください。</p>
       <div class="chips">
-        <label v-for="p in s.prefs" class="chip"><input type="checkbox" :checked="p.email" @change="setPref(s, p.kind, Dom.checked(event))"> {{ NotificationKind.label(p.kind) }}</label>
+        <label v-for="p in s.prefs" class="chip"><input type="checkbox" :checked="p.email" @change="setPref(s, p.kind, event.checked)"> {{ NotificationKind.label(p.kind) }}</label>
       </div>
     </section>
 
     <section v-if="hasCalendar(s)" class="panel">
       <h2>Todo</h2>
-      <label class="check"><input type="checkbox" :checked="s.todoCal.v" @change="setTodoCal(s, Dom.checked(event))">
+      <label class="check"><input type="checkbox" :checked="s.todoCal.v" @change="setTodoCal(s, event.checked)">
         期日を入れたら、カレンダーに自動で予定を入れる</label>
       <p class="muted small">自分の Todo と、チャンネルで自分が担当の Todo の期日を、連携している {{ calendarNames(s) }} に入れます（連携していないカレンダーには入れません）。
         担当が替わったら、前の担当のカレンダーからは消します。切っていても、Todo の「⋯」から一つずつ入れられます。</p>

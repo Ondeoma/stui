@@ -1,5 +1,6 @@
 package stui.api
 
+import sbirds.http.Sse
 import sbirds.shared.AppError
 
 import cats.effect.*
@@ -13,7 +14,6 @@ import stui.db.*
 import stui.shared.{EventKind, TypingDto}
 
 import java.util.UUID
-import scala.concurrent.duration.*
 
 /** 画面に知らせる出来事（チャンネルの変更、ユーザーへの通知）。 */
 enum FeedItem {
@@ -86,45 +86,32 @@ final class StreamRoutes(feed: EventFeed,
                         else IO.unit
                       (refresh *> recheck) *> (member.get, watchable.get).mapN((ms, w) =>
                         Option.when(ms.contains(c) || (w && watch.contains(c)) || u.contains(s.user.id))(
-                          sse("change", Json.obj("latest" -> id.asJson, "channel" -> c.asJson))
+                          Sse.event("change", Json.obj("latest" -> id.asJson, "channel" -> c.asJson))
                         )
                       )
-                    case FeedItem.Notified(u) => IO.pure(Option.when(u == s.user.id)(sse("notify", Json.obj())))
+                    case FeedItem.Notified(u) => IO.pure(Option.when(u == s.user.id)(Sse.event("notify")))
                     case FeedItem.Signal(u, data) => IO.pure(Option.when(u == s.user.id)(signal(data)))
                     case FeedItem.Presence(data) =>
-                      IO.pure(Some(ServerSentEvent(data = Some(data), eventType = Some("presence"))))
+                      IO.pure(Some(Sse.raw("presence", data)))
                     case FeedItem.Typing(t) =>
                       (member.get, watchable.get).mapN((ms, w) =>
                         Option.when(t.userId != s.user.id &&
                           (ms.contains(t.channelId) || (w && watch.contains(t.channelId))))(
-                          sse("typing", t.asJson)
+                          Sse.event("typing", t.asJson)
                         )
                       )
                   }
                   val recent = Stream.evalSeq(voice.recentSignals(15, Some(s.user.id)).handleError(_ => Nil))
                     .map(r => signal(VoiceSignals.json(r)))
-                  // 接続が切られないよう 20 秒ごとに空の行を送る
-                  val ping = Stream.awakeEvery[IO](20.seconds).as(ServerSentEvent(comment = Some("ping")))
-                  // ログアウト・ユーザーの無効化・キーの失効の後は流し続けない（1分ごとに確かめて切る）
-                  val revoked = Stream.awakeEvery[IO](60.seconds).evalMap(_ => sessions.fromRequest(req).map(_.isEmpty))
-                  val body =
-                    (Stream.emit(ServerSentEvent(retry = Some(5.seconds), comment = Some("hello"))) ++ recent ++
-                      events.merge(ping)).interruptWhen(revoked)
-                  Ok(body.through(s =>
-                    Stream.bracket(sbirds.observe.Metrics.upDown("stui.sse.connections", 1))(_ =>
-                      sbirds.observe.Metrics.upDown("stui.sse.connections", -1)
-                    ) >> s
+                  // recent は購読と並べて読む（読み終わってから購読すると、その間に来た取り決めを取りこぼす. 重なりは画面が番号で除く）
+                  IO.pure(Sse.response("stui.sse.connections", sessions.fromRequest(req).map(_.isDefined))(
+                    events.mergeHaltL(recent)
                   ))
-                    .map(_.putHeaders("Cache-Control" -> "no-cache", "X-Accel-Buffering" -> "no"))
               }
           }
       }
     }
 
-  private def signal(data: String): ServerSentEvent =
-    ServerSentEvent(data = Some(data), eventType = Some("voice-signal"))
-
-  private def sse(kind: String, data: Json): ServerSentEvent =
-    ServerSentEvent(data = Some(data.noSpaces), eventType = Some(kind))
+  private def signal(data: String): ServerSentEvent = Sse.raw("voice-signal", data)
 
 }
