@@ -11,7 +11,8 @@ import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 // 画面全体の枠: 左のサイドバー（チャンネル・DM）と、上の検索・通知・メニュー、ルートごとの画面
 case class State(ready: RV[Boolean] = RV(false),
                  menu: RV[Boolean] = RV(false),
-                 q: RV[String] = RV(""))
+                 q: RV[String] = RV(""),
+                 shell: ElementRef[dom.HTMLElement] = ElementRef())
 
 def initState() = State()
 
@@ -34,6 +35,7 @@ val routes: PathPatternRoutes = List(
 )
 
 def mounted(s: State): Unit = {
+  s.shell.foreach(SideWidth(_))
   Fallback.install(routes)
   Api.clientConfig().foreach { c =>
     Store.config := Some(c)
@@ -92,20 +94,24 @@ def meBrief = Store.me.mapC(_.map(m => Person(m.id.toString, m.name, m.avatarUrl
 def unreadLabel = Store.unread.mapC(u => if (u.unread > 99) "99+" else u.unread.toString)
 def hasUnread = Store.unread.mapC(_.unread > 0)
 def loggedIn = Store.me.mapC(_.isDefined)
-def sideClass = Store.sideOpen.mapC(o => if (o) "side open" else "side")
+def sideClass = computed { "side" + (if (Store.sideOpen.v) " open" else "") + (if (Store.sideHidden.v) " hid" else "") }
+// サイドバーの右端をドラッグして幅を変える（ダブルクリックで元の幅）
+def resizer(s: State, ev: dom.Event): Unit = s.shell.foreach(SideWidth.drag(_, ev))
+def resetSide(s: State): Unit = s.shell.foreach(SideWidth.reset)
 def inVoice = Voice.channel.mapC(_.isDefined)
 def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
 </script>
 
 <template>
-  <div class="shell">
+  <div class="shell" ref="s.shell">
     <aside v-if="loggedIn" :class="sideClass">
       <Sidebar />
+      <div class="resizer" title="ドラッグで幅を変える（ダブルクリックで元の幅）" @pointerdown="resizer(s, event)" @dblclick="resetSide(s)"></div>
     </aside>
     <div v-if="Store.sideOpen" class="side-bg" @click="Store.sideOpen := false"></div>
     <div class="main">
       <header v-if="loggedIn" class="top">
-        <button class="ghost icon only-sp" title="チャンネル" @click="Store.sideOpen := !Store.sideOpen.v">☰</button>
+        <button class="ghost icon" title="左のメニューを出す・隠す" aria-label="左のメニューを出す・隠す" @click="Store.toggleSide()">☰</button>
         <form class="search" @submit.prevent="search(s)">
           <input type="search" v-model="s.q" :placeholder='"検索（例: 障害 in:#開発 from:@山田）  " + Keys.label("Ctrl+K")'>
         </form>
@@ -136,6 +142,10 @@ def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
   </div>
   <CreateChannelDialog v-if='Store.dialog.mapC(d => d == "channel" || d == "voice")' />
   <NewDmDialog v-if='Store.dialog.mapC(_ == "dm")' />
+  <Modal v-for="c in Store.look.mapC(_.toList)" :key="c.id.toString" :onClose="_ => Store.look := None">
+    <h2>{{ Store.prefix(c.kind) }}{{ Store.title(c) }}</h2>
+    <ChannelLook :channel="c" :onSaved="_ => Store.look := None" />
+  </Modal>
   <HelpDialog v-if='Store.dialog.mapC(_.startsWith("help:"))' />
   <DialogHost />
   <ToastHost />
@@ -143,7 +153,7 @@ def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
 
 <style scoped>
 .shell { display: flex; height: 100vh; height: 100dvh; overflow: hidden; }
-.side { --pdot-ring: var(--side-bg); width: 260px; flex: none; background: var(--side-bg); color: var(--side-fg); display: flex; flex-direction: column; min-height: 0; }
+.side { --pdot-ring: var(--side-bg); position: relative; width: var(--side-w, 260px); max-width: 60vw; flex: none; background: var(--side-bg); color: var(--side-fg); display: flex; flex-direction: column; min-height: 0; }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 .content { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .top { height: var(--header); flex: none; display: flex; align-items: center; gap: .6rem; padding: 0 .9rem; background: var(--bg);
@@ -160,7 +170,12 @@ def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
 .side-bg { display: none; }
 .voice-ind { color: #22c55e; }
 .help { font-weight: 700; font-size: 1rem; color: var(--muted); }
+h2 { margin: 0 0 .8rem; font-size: 1.15rem; }
+.resizer { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; z-index: 10; touch-action: none; }
+.resizer:hover, .resizer:active { background: var(--accent-weak); }
+@media (min-width: 761px) { .side.hid { display: none; } }
 @media (max-width: 760px) {
+  .resizer { display: none; }
   .side { position: fixed; top: 0; bottom: 0; left: 0; z-index: 300; transform: translateX(-100%); transition: transform .18s ease-out; width: 82vw; max-width: 300px; }
   .side.open { transform: none; box-shadow: var(--shadow); }
   .side-bg { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, .45); z-index: 250; }

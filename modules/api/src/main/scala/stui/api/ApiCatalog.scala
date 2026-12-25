@@ -17,7 +17,7 @@ object ApiCatalog {
       "/api/me/ui-prefs",
       "画面の個人設定 {enterSends: Enter で送るか（false なら Enter で改行し Ctrl+Enter で送る）, badgeMode: 未読の数え方（bell・bell_unread・mentions・off）, tabs: タブ機能を使うか}"
     ),
-    Endpoint("PUT", "/api/me/ui-prefs", "画面の個人設定を変える {enterSends?, badgeMode?, tabs?}（入れた項目だけ変える）"),
+    Endpoint("PUT", "/api/me/ui-prefs", "画面の個人設定を変える {enterSends?, badgeMode?, tabs?, timeFormat?}（入れた項目だけ変える）"),
     Endpoint("POST", "/api/me/viewing", "画面を見ているかを知らせる {viewing}（見ている間は30秒ごと）"),
     Endpoint("GET", "/api/presence", "オンラインの人 {online, away}（away はしばらく画面を操作していない人. SSE の presence でも届く）"),
     Endpoint("POST", "/api/me/presence", "画面の操作の有無を知らせる {active}（ログインした画面だけ）"),
@@ -44,7 +44,7 @@ object ApiCatalog {
     Endpoint(
       "PATCH",
       "/api/channels/{channelId}/prefs",
-      "自分の設定 {favorite?, muted?, notifyLevel?: default|all|mention|none, hidden?}"
+      "自分の設定 {favorite?, muted?, notifyLevel?: default|all|mention|none, hidden?, nickname?, color?}（nickname は自分だけの表示名、color は自分だけのカラーラベル. 空で外す）"
     ),
     Endpoint("POST", "/api/channels/{channelId}/read", "既読にする {seq}（0 なら最新まで）"),
     Endpoint("POST", "/api/channels/{channelId}/unread", "そのメッセージから未読に戻す {seq}"),

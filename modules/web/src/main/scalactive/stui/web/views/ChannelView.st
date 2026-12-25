@@ -286,14 +286,19 @@ def notDm(s: State) = s.channel.mapC(_.exists(c => !ChannelKind.isDm(c.kind)))
 def canPost(s: State) = s.channel.mapC(_.exists(c => c.member && !c.archived))
 def canManage(s: State) = s.channel.mapC(c => c.exists(_.role.contains(ChannelRole.Admin)) || Store.me.v.exists(_.isAdmin))
 def isMember(s: State) = s.channel.mapC(_.exists(_.member))
-def title(s: State) = s.channel.mapC(_.map(Store.title).getOrElse(""))
+/** 自分の表示（表示名・色）はサイドバーからも変えられるので、一覧の新しい値で出す. */
+def mine(s: State) = computed { val all = Store.channels.v; s.channel.v.map(c => all.find(_.id == c.id).fold(c)(x => c.copy(nickname = x.nickname, color = x.color))) }
+def title(s: State) = mine(s).mapC(_.map(Store.title).getOrElse(""))
+def titleHint(s: State) = mine(s).mapC(_.flatMap(Store.original).fold("")(o => s"元の名前: $o"))
+def colorCls(s: State) = mine(s).mapC(c => "cdot cl-" + c.fold("")(_.color))
+def hasColor(s: State) = mine(s).mapC(_.exists(_.color.nonEmpty))
 def icon(s: State) = s.channel.mapC(_.map(Store.icon).getOrElse(""))
 def voiceChannel(s: State) = s.channel.mapC(_.filter(_.voice).toList)
 def topic(s: State) = s.channel.mapC(_.map(c => if (c.topic.nonEmpty) c.topic else c.purpose).getOrElse(""))
 def memberCount(s: State) = s.channel.mapC(_.map(_.memberCount.toString).getOrElse(""))
 def isDm(s: State) = s.channel.mapC(_.exists(c => ChannelKind.isDm(c.kind)))
 def favIcon(s: State) = s.channel.mapC(c => if (c.exists(_.favorite)) "★" else "☆")
-def placeholder(s: State) = s.channel.mapC(_.map(c => s"${if (ChannelKind.isDm(c.kind)) Store.title(c) + " さん" else "#" + c.name} へのメッセージ（@でメンション、#でチャンネル、/でメニュー）").getOrElse(""))
+def placeholder(s: State) = mine(s).mapC(_.map(c => s"${if (ChannelKind.isDm(c.kind)) Store.title(c) + " さん" else "#" + Store.title(c)} へのメッセージ（@でメンション、#でチャンネル、/でメニュー）").getOrElse(""))
 def archived(s: State) = s.channel.mapC(_.exists(_.archived))
 def paneClass(s: State, props: Props) =
   s.pane.mapC(p => (if (p.isEmpty) "layout" else "layout with-pane") + (if (props.embedded) " embedded" else ""))
@@ -309,7 +314,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
     <section class="chan">
       <header class="chead">
         <div class="ctitle">
-          <span class="cicon">{{ icon(s) }}</span><h1>{{ title(s) }}</h1>
+          <span v-if="hasColor(s)" :class="colorCls(s)"></span><span class="cicon">{{ icon(s) }}</span><h1 :title="titleHint(s)">{{ title(s) }}</h1>
           <button v-if="isMember(s)" class="ghost star" title="お気に入り" @click="favorite(s, props)">{{ favIcon(s) }}</button>
           <span class="topic" :title="topic(s)">{{ topic(s) }}</span>
         </div>
@@ -317,6 +322,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
           <button :class='tabCls(s, "members")' title="メンバー" @click='togglePane(s, props, "members")'>👤 {{ memberCount(s) }}</button>
           <button :class='tabCls(s, "pins")' title="ピン留め" @click='togglePane(s, props, "pins")'>📌</button>
           <button v-if="notDm(s)" :class='tabCls(s, "todos")' title="このチャンネルの Todo" @click='togglePane(s, props, "todos")'>📝</button>
+          <button class="ghost hb hide-sp" title="チャンネルの URL をコピー" @click="Store.copyUrl(props.channelId)">🔗</button>
           <button class="ghost hb gear" title="チャンネルの設定" @click='openSettings(s, "general")'>⚙</button>
           <button v-if="props.embedded" class="ghost hb" title="全画面で開く" @click="expand(props)">⤢</button>
           <button v-if="props.embedded" class="ghost hb" title="閉じる" @click="props.onClose(())">✕</button>
@@ -410,6 +416,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
 .ctitle { flex: 1; min-width: 0; display: flex; align-items: center; gap: .4rem; }
 .cicon { color: var(--muted); font-weight: 700; }
 h1 { font-size: 1.05rem; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+.cdot { width: .7rem; height: .7rem; border-radius: 50%; background: var(--cl); flex: none; }
 .star { padding: 0 .3rem; color: var(--warn); }
 .topic { color: var(--muted); font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; border-left: 1px solid var(--line);
   padding-left: .6rem; }

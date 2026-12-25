@@ -146,6 +146,9 @@ def revoke(s: State, k: ApiKeyDto): Unit =
   }
 
 
+/** 投稿日時の形式の例に使う今の日時. */
+val sample: Timestamp = Timestamp(new scala.scalajs.js.Date().toISOString())
+
 def origin: String = dom.window.location.origin
 def mcpCommand(s: State) = s.created.mapC(k => s"claude mcp add --transport http stui $origin/mcp --header \"Authorization: Bearer ${k.getOrElse("<APIキー>")}\"")
 def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
@@ -200,6 +203,12 @@ def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
           <button v-for="m in BadgeMode.all" :class='Keys.badgeMode.mapC(c => if (c == m) "chip active" else "chip")' @click="Keys.setBadgeMode(m)">{{ BadgeMode.label(m) }}</button>
         </div>
         <span class="muted small">{{ Keys.badgeMode.mapC(BadgeMode.describe) }}</span>
+      </div>
+      <div class="field"><span>投稿日時の形式</span>
+        <div class="chips">
+          <button v-for="f in TimeFormat.all" :class='Keys.timeFormat.mapC(c => if (c == f) "chip active" else "chip")' @click="Keys.setTimeFormat(f)">{{ Fmt.posted(sample, f) }}</button>
+        </div>
+        <span class="muted small">今日の {{ Fmt.time(sample) }} の投稿の例です。どの形式でも、日時に乗せると年月日と時刻が出ます。</span>
       </div>
       <div class="field"><span>タブ機能</span>
         <label class="check"><input type="checkbox" :checked="Keys.tabs.v" @change="Keys.setTabs(event.checked)"> 画面の上部にタブの列を出し、チャンネル・DM・スレッドをタブで開いておく</label>

@@ -145,6 +145,7 @@ def baseUrl: String = org.scalajs.dom.window.location.origin
     <nav class="tabs">
       <button v-if="!isDm(props)" :class='tabCls(s, "general")' @click='tab(s, props, "general")'>概要</button>
       <button :class='tabCls(s, "notify")' @click='tab(s, props, "notify")'>通知</button>
+      <button v-if="props.channel.member" :class='tabCls(s, "look")' @click='tab(s, props, "look")'>自分の表示</button>
       <button v-if="!isDm(props)" :class='tabCls(s, "members")' @click='tab(s, props, "members")'>メンバー</button>
       <button v-if="!isDm(props)" :class='tabCls(s, "hooks")' @click='tab(s, props, "hooks")'>連携・定期メッセージ</button>
     </nav>
@@ -153,7 +154,8 @@ def baseUrl: String = org.scalajs.dom.window.location.origin
       <label class="field">名前<input type="text" v-model="s.name" :disabled="!canManage(props)" maxlength="80"></label>
       <label class="field">トピック<input type="text" v-model="s.topic" maxlength="250"></label>
       <label class="field">説明<input type="text" v-model="s.purpose" maxlength="250"></label>
-      <div class="actions left"><button class="primary" @click="saveGeneral(s, props)">保存</button></div>
+      <div class="actions left"><button class="primary" @click="saveGeneral(s, props)">保存</button>
+        <button @click="Store.copyUrl(props.channel.id)">🔗 URL をコピー</button></div>
       <hr>
       <div class="danger-zone">
         <button v-if="canManage(props) && !props.channel.archived" @click="archive(s, props, true)">アーカイブする</button>
@@ -175,6 +177,10 @@ def baseUrl: String = org.scalajs.dom.window.location.origin
       <label class="check"><input type="checkbox" v-model="s.muted"> ミュート（未読を目立たせず、@ユーザー名 のメンション以外は通知しない）</label>
       <div class="actions left"><button class="primary" @click="saveNotify(s, props)">保存</button>
         <button v-if="isDm(props)" @click="hide(props)">一覧から隠す</button></div>
+    </div>
+
+    <div v-if='s.tab.mapC(_ == "look")' class="tabbody">
+      <ChannelLook :channel="props.channel" :onSaved="n => changed(s, props, n)" />
     </div>
 
     <div v-if='s.tab.mapC(_ == "members")' class="tabbody">

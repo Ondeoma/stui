@@ -87,7 +87,9 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
     Int,
     Int,
     Option[Long],
-    Boolean
+    Boolean,
+    Option[String],
+    Option[String]
   )
 
   /** 自分の未読（人のメッセージだけ。100件まで数える）・メンションの数。 */
@@ -99,7 +101,7 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
       fr""",
            coalesce((select count(*) from notification n where n.user_id = $uid and n.channel_id = c.id and n.read_at is null
               and n.kind in ('mention', 'dm')), 0)::int,
-           cm.last_read_seq, c.voice
+           cm.last_read_seq, c.voice, cm.nickname, cm.color
          from channel c left join channel_member cm on cm.channel_id = c.id and cm.user_id = $uid"""
 
   private def toDtos(uid: UUID, rows: List[CRow]): ConnectionIO[List[ChannelDto]] = {
@@ -137,7 +139,9 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
           r._17,
           r._18.getOrElse(0L),
           dm.getOrElse(r._1, Nil),
-          r._19
+          r._19,
+          r._20.getOrElse(""),
+          r._21.getOrElse("")
         )
       }
     )
@@ -324,7 +328,9 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
       r.favorite.map(v => fr"favorite = $v"),
       r.muted.map(v => fr"muted = $v"),
       r.notifyLevel.filter(NotifyLevel.all.contains).map(v => fr"notify = $v"),
-      r.hidden.map(v => fr"hidden = $v")
+      r.hidden.map(v => fr"hidden = $v"),
+      r.nickname.map(v => fr"nickname = ${v.trim}"),
+      r.color.map(v => fr"color = $v")
     ).flatten
     if sets.isEmpty then memberC(channelId, userId).map(_.isDefined)
     else

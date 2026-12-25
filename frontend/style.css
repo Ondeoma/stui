@@ -196,6 +196,10 @@ table.list tr.clickable:hover td { background: var(--hover); }
 }
 :root[data-theme="dark"] { --side-bg: #0b1222; --side-active: #1d4ed8; --msg-hover: #131d33; --hl: #3b3410; --pin-bg: #221d0d; }
 
+/* チャンネルのカラーラベル（ChannelColor. 濃いサイドバーでも本文の地でも見分けられる明るさ） */
+.cl-red { --cl: #ef4444; } .cl-orange { --cl: #f97316; } .cl-yellow { --cl: #eab308; } .cl-green { --cl: #22c55e; } .cl-teal { --cl: #14b8a6; }
+.cl-blue { --cl: #38a3f5; } .cl-purple { --cl: #a274f7; } .cl-pink { --cl: #ec4899; } .cl-gray { --cl: #94a3b8; }
+
 body { overflow: hidden; }
 .scroll-page { overflow-y: auto; height: 100%; max-width: none; width: 100%; padding-left: max(1.2rem, calc((100% - 900px) / 2)); padding-right: max(1.2rem, calc((100% - 900px) / 2)); }
 .page.narrow, .page:not(.scroll-page) { overflow-y: auto; height: 100%; }

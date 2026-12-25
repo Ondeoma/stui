@@ -196,4 +196,21 @@ class CoreSpec extends munit.FunSuite {
     val ng = List("", "a", "1", "🙇a", "👍👍", "🇯🇵🇺🇸", "<b>", "🙇 ", "‍🙇", ":a:", "ok")
     ng.foreach(e => assert(!Reactions.valid(e), e))
   }
+
+  test("投稿日時の形式: 今日・昨日は言葉で、今年の日付は年を省く. 知らない形式は既定（時刻だけ）") {
+    import stui.shared.{TimeFormat, TimeParts}
+    val today = TimeParts(2026, 1, 1, '木', 9, 0, 0)
+    val yesterday = TimeParts(2025, 12, 31, '水', 9, 0, 0)
+    def r(f: String, t: TimeParts) = TimeFormat.render(f, t, today, yesterday)
+    val a = TimeParts(2026, 1, 1, '木', 15, 5, 7)
+    assertEquals(
+      TimeFormat.all.map(r(_, a)),
+      List("15:05", "15:05:07", "午後3:05", "今日 15:05", "今日 15:05:07", "2026/01/01 15:05", "2026/01/01 15:05:07")
+    )
+    assertEquals(r(TimeFormat.Time12, a.copy(hour = 0)), "午前0:05")
+    assertEquals(r(TimeFormat.Day, yesterday), "昨日 09:00")
+    assertEquals(r(TimeFormat.Day, TimeParts(2025, 12, 30, '火', 9, 0, 0)), "2025/12/30(火) 09:00")
+    assertEquals(r(TimeFormat.Day, TimeParts(2026, 3, 2, '月', 9, 0, 0)), "3/2(月) 09:00")
+    assertEquals(r("x", a), "15:05")
+  }
 }

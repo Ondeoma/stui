@@ -121,7 +121,7 @@ def hint = Keys.enterSends.mapC(_ => Keys.sendHint)
 def isThread(props: Props): Boolean = props.rootId.isDefined
 def sendClass(s: State) = s.act.busy.mapC(b => if (b) "primary send busy" else "primary send")
 def typingNow(props: Props) = Presence.typingLabel(props.channelId, props.rootId)
-def channelLabel(props: Props): String = Store.channel(props.channelId).map(c => if (ChannelKind.isDm(c.kind)) "DM" else "#" + c.name).getOrElse("チャンネル")
+def channelLabel(props: Props): String = Store.channel(props.channelId).map(c => if (ChannelKind.isDm(c.kind)) "DM" else "#" + Store.title(c)).getOrElse("チャンネル")
 </script>
 
 <template>

@@ -279,7 +279,7 @@ object Editor {
     val channels: js.Function1[String, js.Promise[js.Array[js.Object]]] = (q: String) => {
       val ql = q.toLowerCase
       Future.successful(Store.channels.v.filterNot(c => ChannelKind.isDm(c.kind)).filter(c =>
-        ql.isEmpty || c.name.toLowerCase.contains(ql)
+        ql.isEmpty || c.name.toLowerCase.contains(ql) || c.nickname.toLowerCase.contains(ql)
       )
         .take(12).map(c =>
           js.Dynamic.literal(

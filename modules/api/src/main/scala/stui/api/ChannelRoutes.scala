@@ -166,7 +166,14 @@ final class ChannelRoutes(channels: ChannelStore,
 
   private def patchChannelPrefs(req: Request[IO], id: UUID): IO[Response[IO]] =
     withChannel(req, id, Need.Member)((s, _) =>
-      body[MemberPrefReq](req)(r => channels.setPrefs(id, s.user.id, r) *> channelDto(id, s))
+      body[MemberPrefReq](req)(r =>
+        // 表示名は空なら元の名前に戻す
+        r.nickname.filter(_.trim.nonEmpty).traverse(DisplayName.valid(_, 80)) match {
+          case Left(m) => err(ErrorCode.ChannelNicknameInvalid, m)
+          case Right(_) if r.color.exists(!ChannelColor.valid(_)) => err(ErrorCode.ChannelColorInvalid)
+          case Right(_) => channels.setPrefs(id, s.user.id, r) *> channelDto(id, s)
+        }
+      )
     )
 
   private def postChannelRead(req: Request[IO], id: UUID): IO[Response[IO]] =

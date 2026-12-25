@@ -199,6 +199,7 @@ final case class ChannelBrief(id: UUID, name: String, kind: String) derives Enco
 /**
  * チャンネル. member 以下は自分にとっての値（参加していなければ member = false）.
  * dmUsers は DM・グループ DM の自分以外の参加者（自分だけの DM なら自分）.
+ * nickname は自分だけの表示名（空なら元の名前）、color は自分だけのカラーラベル（ChannelColor. 空なら無し）.
  */
 final case class ChannelDto(id: UUID,
                             name: String,
@@ -219,7 +220,9 @@ final case class ChannelDto(id: UUID,
                             mentions: Int,
                             lastReadSeq: Long,
                             dmUsers: List[UserBrief],
-                            voice: Boolean = false) derives Encoder.AsObject, Decoder
+                            voice: Boolean = false,
+                            nickname: String = "",
+                            color: String = "") derives Encoder.AsObject, Decoder
 
 final case class CreateChannelReq(name: String,
                                   kind: String,
@@ -240,8 +243,28 @@ final case class UpdateChannelReq(name: Option[String],
 final case class MemberPrefReq(favorite: Option[Boolean],
                                muted: Option[Boolean],
                                notifyLevel: Option[String],
-                               hidden: Option[Boolean])
+                               hidden: Option[Boolean],
+                               nickname: Option[String] = None,
+                               color: Option[String] = None)
   derives Encoder.AsObject, Decoder
+
+/** チャンネルのカラーラベル（自分だけの色分け）. 色そのものは画面の CSS（.cl-<値>）で決める. */
+object ChannelColor {
+  val names: List[(String, String)] = List(
+    "red" -> "赤",
+    "orange" -> "オレンジ",
+    "yellow" -> "黄",
+    "green" -> "緑",
+    "teal" -> "青緑",
+    "blue" -> "青",
+    "purple" -> "紫",
+    "pink" -> "ピンク",
+    "gray" -> "グレー"
+  )
+
+  /** 付けられる値（空は「付けない」）. */
+  def valid(c: String): Boolean = c.isEmpty || names.exists(_._1 == c)
+}
 
 // ------------------------------------------------------------------ ボイスチャンネル
 
@@ -917,18 +940,21 @@ final case class PushPrefsDto(whileViewing: Boolean) derives Encoder.AsObject, D
 /**
  * 画面の個人設定（どの端末でも同じ）. enterSends が false なら、入力欄の Enter は改行で、Ctrl（Cmd）+Enter で送る.
  * tabs が true なら、画面の上部にタブの列を出し、チャンネル・DM・スレッドをタブで開いておける（TabList）.
+ * timeFormat は投稿日時の形式（TimeFormat）.
  */
 final case class UiPrefsDto(enterSends: Boolean,
                             badgeMode: String = BadgeMode.Default,
                             tabs: Boolean = false,
-                            todoCalendar: Boolean = true)
+                            todoCalendar: Boolean = true,
+                            timeFormat: String = TimeFormat.Default)
   derives Encoder.AsObject, Decoder
 
 /** 画面の個人設定を変える（入れた項目だけ変える）. */
 final case class UiPrefsReq(enterSends: Option[Boolean] = None,
                             badgeMode: Option[String] = None,
                             tabs: Option[Boolean] = None,
-                            todoCalendar: Option[Boolean] = None)
+                            todoCalendar: Option[Boolean] = None,
+                            timeFormat: Option[String] = None)
   derives Encoder.AsObject, Decoder
 
 /** タブの題名・タブのアイコン・アプリのアイコンに出す未読の数え方（個人設定）. プッシュ通知で付ける印も同じ数え方にする. */

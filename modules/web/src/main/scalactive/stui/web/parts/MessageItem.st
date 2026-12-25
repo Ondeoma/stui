@@ -144,11 +144,11 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
 <template>
   <div :id='"msg-" + props.m.id' :class="cls(props)">
     <template v-if="isSystem(props)">
-      <div class="sys"><span class="sys-time">{{ Fmt.time(props.m.createdAt) }}</span><span class="sys-text" v-html="props.m.html" v-rich="props.m.html"></span></div>
+      <div class="sys"><span class="sys-time">{{ Keys.posted(props.m.createdAt) }}</span><span class="sys-text" v-html="props.m.html" v-rich="props.m.html"></span></div>
     </template>
     <template v-else>
       <div class="gutter">
-        <template v-if="props.compact"><span class="ctime">{{ Fmt.time(props.m.createdAt) }}</span></template>
+        <template v-if="props.compact"><span class="ctime" :title="Fmt.dateTime(props.m.createdAt)">{{ Fmt.time(props.m.createdAt) }}</span></template>
         <template v-else>
           <img v-if="iconImage(props).isDefined" :src='iconImage(props).getOrElse("")' alt="" class="emoji-img">
           <span v-else-if="iconChar(props).isDefined" class="emoji-icon">{{ iconChar(props).getOrElse("") }}</span>
@@ -159,7 +159,7 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
         <div v-if="!props.compact" class="head">
           <b class="who">{{ name(props) }}</b>
           <span v-if="isBot(props)" class="app">APP</span>
-          <a :href='"/m/" + props.m.id' class="time" :title="Fmt.dateTime(props.m.createdAt)" @click.prevent="copyLink(s, props)">{{ Fmt.time(props.m.createdAt) }}</a>
+          <a :href='"/m/" + props.m.id' class="time" :title="Fmt.dateTime(props.m.createdAt)" @click.prevent="copyLink(s, props)">{{ Keys.posted(props.m.createdAt) }}</a>
           <span v-if="viaLabel(props).nonEmpty" class="muted small">{{ viaLabel(props) }}</span>
           <span v-if="props.m.pinned" class="pin-mark">📌 ピン留め</span>
           <ImageFoldButton v-if="!props.editing" :messageId="props.m.id" :count="imageCount(props)" />

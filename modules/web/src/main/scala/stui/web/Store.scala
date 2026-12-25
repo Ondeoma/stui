@@ -41,6 +41,17 @@ object Store {
   /** サイドバーを開いているか（スマホの幅）. */
   val sideOpen: RV[Boolean] = RV(false)
 
+  /** サイドバーを隠しているか（PC の幅. この端末に記憶する）. */
+  val sideHidden: RV[Boolean] = RV(Prefs.get("side.hidden", "0") == "1")
+
+  /** ヘッダーの ☰: スマホの幅では引き出し、PC の幅では隠す・戻す. */
+  def toggleSide(): Unit =
+    if (dom.window.matchMedia("(max-width: 760px)").matches) sideOpen := !sideOpen.v
+    else { sideHidden := !sideHidden.v; Prefs.set("side.hidden", if (sideHidden.v) "1" else "0") }
+
+  /** 表示名と色を変えるチャンネル（サイドバーの「⋯」から開くダイアログ）. */
+  val look: RV[Option[ChannelDto]] = RV(None)
+
   /** 取得した変更の束（番号, 変更）. 各画面はこれを監視する. */
   val events: RV[(Int, List[ChatEventDto])] = RV((0, Nil))
 
@@ -73,8 +84,14 @@ object Store {
 
   def channel(id: UUID): Option[ChannelDto] = channels.v.find(_.id == id)
 
-  /** チャンネルの表示名（DM は相手の名前）. */
-  def title(c: ChannelDto): String =
+  /** チャンネルの表示名（自分で付けた表示名があればそれ）. */
+  def title(c: ChannelDto): String = if (c.nickname.nonEmpty) c.nickname else realTitle(c)
+
+  /** 表示名を変えているときの、元の名前. */
+  def original(c: ChannelDto): Option[String] = Option.when(c.nickname.nonEmpty)(realTitle(c))
+
+  /** 元の名前（DM は相手の名前）. */
+  def realTitle(c: ChannelDto): String =
     if (ChannelKind.isDm(c.kind)) {
       val names = c.dmUsers.map(_.name)
       if (c.dmUsers.map(_.id) == myId.toList) s"${names.mkString}（自分）" else names.mkString("、")
@@ -85,6 +102,9 @@ object Store {
 
   def prefix(kind: String): String =
     if (ChannelKind.isDm(kind)) "" else if (kind == ChannelKind.Private) "🔒 " else "# "
+
+  /** チャンネルの URL をコピーする. */
+  def copyUrl(id: UUID): Unit = Dom.copy(dom.window.location.origin + Paths.channel(id), "チャンネルの URL をコピーしました")
 
   // ---------------------------------------------------------------- 読み込み
 

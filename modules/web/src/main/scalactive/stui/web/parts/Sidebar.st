@@ -26,9 +26,9 @@ def favorites = computed { Store.channels.v.filter(c => c.favorite && !grouped.v
 def chans = computed {
   val ord = Store.sidebar.v.order.zipWithIndex.toMap
   Store.channels.v.filter(c => !c.favorite && !c.voice && !ChannelKind.isDm(c.kind) && !grouped.v(c.id))
-    .sortBy(c => (ord.getOrElse(c.id, Int.MaxValue), c.name.toLowerCase))
+    .sortBy(c => (ord.getOrElse(c.id, Int.MaxValue), Store.title(c).toLowerCase))
 }
-def voices = computed { Store.channels.v.filter(c => !c.favorite && c.voice && !grouped.v(c.id)).sortBy(_.name.toLowerCase) }
+def voices = computed { Store.channels.v.filter(c => !c.favorite && c.voice && !grouped.v(c.id)).sortBy(c => Store.title(c).toLowerCase) }
 def dms = computed { Store.channels.v.filter(c => !c.favorite && ChannelKind.isDm(c.kind) && !grouped.v(c.id))
   .sortBy(c => -c.lastMessageAt.map(_.toEpochMilli).getOrElse(c.createdAt.toEpochMilli)).take(40) }
 
@@ -37,7 +37,6 @@ def dms = computed { Store.channels.v.filter(c => !c.favorite && ChannelKind.isD
 def groups = Store.sidebar.mapC(_.groups)
 def groupChans(g: SidebarGroupDto) = Store.channels.mapC(cs => g.channelIds.flatMap(id => cs.find(_.id == id)))
 def groupCaret(g: SidebarGroupDto): String = if (g.collapsed) "▸" else "▾"
-def channelName(c: ChannelDto): String = if (ChannelKind.isDm(c.kind)) Store.title(c) else c.name
 
 private def newId(): String =
   scala.util.Try(js.Dynamic.global.crypto.randomUUID().asInstanceOf[String]).getOrElse(js.Date.now().toString + js.Math.random().toString.drop(2))
@@ -104,7 +103,7 @@ def moveTo(id: UUID, zone: String, before: Option[UUID]): Unit = {
   }
 }
 
-/** チャンネルの「⋯」: 上へ・下へ・グループへ移す・グループから外す・新しいグループへ. */
+/** チャンネルの「⋯」: URL のコピー・自分だけの表示名と色・上へ・下へ・グループへ移す・グループから外す・新しいグループへ. */
 def channelMenu(c: ChannelDto, zone: String, e: dom.Event): Unit = {
   e.preventDefault(); e.stopPropagation()
   val ids = if (zone.isEmpty) Nil else zoneIds(zone)
@@ -114,8 +113,11 @@ def channelMenu(c: ChannelDto, zone: String, e: dom.Event): Unit = {
   val toGroups = groups.v.filterNot(g => "g:" + g.id == zone).map(g => ("g:" + g.id) -> s"グループ「${g.name}」へ移す")
   val out = if (zone.startsWith("g:")) List("out" -> "グループから外す（元の区分に戻す）") else Nil
   val tab = if (Tabs.enabled) List("tab" -> "新しいタブで開く") else Nil
-  Dialog.choose(s"「${channelName(c)}」", tab ++ moves ++ toGroups ++ out :+ ("new" -> "新しいグループを作って移す"), radio = true) {
+  val own = List("url" -> "URL をコピー", "look" -> "表示名と色を変える（自分だけ）")
+  Dialog.choose(s"「${Store.title(c)}」", tab ++ own ++ moves ++ toGroups ++ out :+ ("new" -> "新しいグループを作って移す"), radio = true) {
     case "tab"  => Store.sideOpen := false; Tabs.openNew(Paths.channel(c.id))
+    case "url"  => Store.copyUrl(c.id)
+    case "look" => Store.look := Some(c)
     case "up"   => moveTo(c.id, zone, ids.lift(i - 1))
     case "down" => moveTo(c.id, zone, ids.lift(i + 2))
     case "out"  => moveTo(c.id, "chans", None)
@@ -137,11 +139,8 @@ def cls(c: ChannelDto) = Router.href.mapC { h =>
   List("item", if (active) "active" else "", if (c.unread > 0 && !c.muted) "unread" else "", if (c.muted) "muted" else "").filter(_.nonEmpty).mkString(" ")
 }
 def navCls(path: String) = Router.href.mapC(h => if (new org.scalajs.dom.URL(h).pathname == path) "item active" else "item")
-def icon(c: ChannelDto): String = Store.icon(c)
-def isDm(c: ChannelDto): Boolean = c.kind == ChannelKind.Dm
 def threads = Store.threadsUnread.mapC(n => if (n > 0) n.toString else "")
 def saved = Store.savedCount.mapC(n => if (n > 0) n.toString else "")
-def mentionsOf(c: ChannelDto): String = if (c.mentions > 99) "99+" else c.mentions.toString
 def go(c: ChannelDto): Unit = Store.openChannel(c.id)
 
 /** ボイスチャンネル: 入って開く（入っていれば開くだけ）. */
@@ -170,11 +169,7 @@ def caret(r: RV[Boolean]) = r.mapC(o => if (o) "▾" else "▸")
       <template v-if="s.showFav">
         <template v-for="c in favorites" :key="c.id">
         <a :href='"/c/" + c.id' :class="cls(c)" draggable="true" @dragstart="s.dnd.start(c.id, event)" @dragend="s.dnd.end()" @click.prevent="go(c)">
-          <span v-if="isDm(c)" class="ic"><UserAvatar :user="c.dmUsers.headOption" :size="18" :dot="c.dmUsers.size == 1" /></span>
-          <span v-else class="ic">{{ icon(c) }}</span>
-          <span class="name">{{ Store.title(c) }}</span>
-          <span v-if="c.mentions > 0" class="badge">{{ mentionsOf(c) }}</span>
-          <button class="more" title="並べ替え・グループ" @click='channelMenu(c, "", event)'>⋯</button>
+          <SideItem :c="c" :onMenu='e => channelMenu(c, "", e)' />
         </a>
         <VoiceMembers v-if="c.voice" :channelId="c.id" />
         </template>
@@ -188,11 +183,7 @@ def caret(r: RV[Boolean]) = r.mapC(o => if (o) "▾" else "▸")
         <template v-for="c in groupChans(g)" :key="c.id">
           <a :href='"/c/" + c.id' :class='itemCls(s, c, "g:" + g.id)' draggable="true" @dragstart="s.dnd.start(c.id, event)" @dragend="s.dnd.end()"
             @dragover='s.dnd.over(("g:" + g.id, Some(c.id)), event)' @click.prevent="if (c.voice) goVoice(c) else go(c)">
-            <span v-if="isDm(c)" class="ic"><UserAvatar :user="c.dmUsers.headOption" :size="18" :dot="c.dmUsers.size == 1" /></span>
-            <span v-else class="ic">{{ icon(c) }}</span>
-            <span class="name">{{ channelName(c) }}</span>
-            <span v-if="c.mentions > 0" class="badge">{{ mentionsOf(c) }}</span>
-            <button class="more" title="並べ替え・グループ" @click='channelMenu(c, "g:" + g.id, event)'>⋯</button>
+            <SideItem :c="c" :onMenu='e => channelMenu(c, "g:" + g.id, e)' />
           </a>
           <VoiceMembers v-if="c.voice" :channelId="c.id" />
         </template>
@@ -206,9 +197,7 @@ def caret(r: RV[Boolean]) = r.mapC(o => if (o) "▾" else "▸")
     <template v-if="s.showChannels">
       <a v-for="c in chans" :key="c.id" :href='"/c/" + c.id' :class='itemCls(s, c, "chans")' draggable="true" @dragstart="s.dnd.start(c.id, event)"
         @dragend="s.dnd.end()" @dragover='s.dnd.over(("chans", Some(c.id)), event)' @click.prevent="go(c)">
-        <span class="ic">{{ icon(c) }}</span><span class="name">{{ c.name }}</span>
-        <span v-if="c.mentions > 0" class="badge">{{ mentionsOf(c) }}</span>
-        <button class="more" title="並べ替え・グループ" @click='channelMenu(c, "chans", event)'>⋯</button>
+        <SideItem :c="c" :onMenu='e => channelMenu(c, "chans", e)' />
       </a>
       <a href="/browse" class="item sub" @click.prevent='nav("/browse")'><span class="ic">🔍</span><span class="name">チャンネルを探す</span></a>
       <a href="#" class="item sub" @click.prevent="createGroup()"><span class="ic">📁</span><span class="name">グループを作る</span></a>
@@ -220,9 +209,7 @@ def caret(r: RV[Boolean]) = r.mapC(o => if (o) "▾" else "▸")
     <template v-if="s.showVoice">
       <template v-for="c in voices" :key="c.id">
         <a :href='"/c/" + c.id' :class="cls(c)" title="入る" draggable="true" @dragstart="s.dnd.start(c.id, event)" @dragend="s.dnd.end()" @click.prevent="goVoice(c)">
-          <span class="ic">🔊</span><span class="name">{{ c.name }}</span>
-          <span v-if="c.mentions > 0" class="badge">{{ mentionsOf(c) }}</span>
-          <button class="more" title="グループへ移す" @click='channelMenu(c, "", event)'>⋯</button>
+          <SideItem :c="c" :onMenu='e => channelMenu(c, "", e)' />
         </a>
         <VoiceMembers :channelId="c.id" />
       </template>
@@ -233,12 +220,7 @@ def caret(r: RV[Boolean]) = r.mapC(o => if (o) "▾" else "▸")
       <button class="add" title="DM を始める" @click='Store.dialog := "dm"'>＋</button></div>
     <template v-if="s.showDms">
       <a v-for="c in dms" :key="c.id" :href='"/c/" + c.id' :class="cls(c)" draggable="true" @dragstart="s.dnd.start(c.id, event)" @dragend="s.dnd.end()" @click.prevent="go(c)">
-        <span v-if="isDm(c)" class="ic"><UserAvatar :user="c.dmUsers.headOption" :size="18" :dot="c.dmUsers.size == 1" /></span>
-        <span v-else class="ic">{{ icon(c) }}</span>
-        <span class="name">{{ Store.title(c) }}</span>
-        <span v-if="c.dmUsers.exists(_.bot)" class="app">APP</span>
-        <span v-if="c.mentions > 0" class="badge">{{ mentionsOf(c) }}</span>
-        <button class="more" title="グループへ移す" @click='channelMenu(c, "", event)'>⋯</button>
+        <SideItem :c="c" :onMenu='e => channelMenu(c, "", e)' />
       </a>
     </template>
   </nav>
@@ -251,7 +233,7 @@ def caret(r: RV[Boolean]) = r.mapC(o => if (o) "▾" else "▸")
 .brand:hover { text-decoration: none; }
 .brand img { border-radius: 7px; width: auto; max-width: 120px; }
 .scroll { flex: 1; overflow-y: auto; padding: .5rem .45rem 2rem; min-height: 0; }
-.item { display: flex; align-items: center; gap: .45rem; padding: .28rem .55rem; border-radius: 7px; color: var(--side-muted); font-size: .92rem;
+.item { position: relative; display: flex; align-items: center; gap: .45rem; padding: .28rem .55rem; border-radius: 7px; color: var(--side-muted); font-size: .92rem;
   line-height: 1.35; }
 .item:hover { background: var(--side-hover); text-decoration: none; color: var(--side-fg); }
 .item.active { background: var(--side-active); color: #fff; }
@@ -262,18 +244,13 @@ def caret(r: RV[Boolean]) = r.mapC(o => if (o) "▾" else "▸")
 .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge { background: var(--danger); color: #fff; border-radius: 999px; font-size: .7rem; padding: 0 .45rem; font-weight: 700; line-height: 1.5; }
 .badge.soft { background: var(--side-hover); color: var(--side-fg); }
-.app { font-size: .6rem; border: 1px solid var(--side-muted); border-radius: 4px; padding: 0 .25rem; }
 .sec { display: flex; align-items: center; margin-top: 1rem; padding: 0 .2rem; }
 .sec-btn { flex: 1; border: none; background: none; color: var(--side-muted); font-size: .8rem; font-weight: 700; padding: .25rem .3rem; text-align: left;
   justify-content: flex-start; }
 .sec-btn:hover { color: var(--side-fg); }
 .add { border: none; background: none; color: var(--side-muted); font-size: 1rem; padding: 0 .4rem; }
 .add:hover { color: var(--side-fg); background: var(--side-hover); }
-/* 並べ替え: 「⋯」は行に乗ったときだけ. 落とす位置は上に線、落とせる区分は薄く色を付ける */
-.more { display: none; border: none; background: none; color: var(--side-muted); padding: 0 .3rem; font-size: .9rem; line-height: 1; border-radius: 5px; }
-.item:hover .more, .item:focus-within .more { display: inline-flex; }
-.more:hover { color: var(--side-fg); background: var(--side-hover); }
-@media (hover: none) { .more { display: inline-flex; } }
+/* 並べ替え: 落とす位置は上に線、落とせる区分は薄く色を付ける */
 .item.drop-before { box-shadow: inset 0 2px 0 var(--accent, #4f8cff); }
 .item.dragging { opacity: .45; }
 .zone { border-radius: 8px; }

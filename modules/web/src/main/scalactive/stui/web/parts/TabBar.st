@@ -27,6 +27,7 @@ def cls(s: State, t: TabItem) = computed {
   ).filter(_.nonEmpty).mkString(" ")
 }
 def title(t: TabItem) = computed { Store.channels.v; Tabs.title(t) }
+def color(t: TabItem) = Store.channels.mapC(cs => TabList.channelId(t.path).flatMap(id => cs.find(_.id.toString == id)).map(_.color).filter(_.nonEmpty).toList)
 def mentions(t: TabItem) = computed { Store.channels.v; Tabs.list.v; Tabs.unread(t)._2 }
 def mentionLabel(t: TabItem) = mentions(t).mapC(n => if (n > 99) "99+" else n.toString)
 def hasMentions(t: TabItem) = mentions(t).mapC(_ > 0)
@@ -43,6 +44,7 @@ def aux(t: TabItem, e: dom.Event): Unit =
     <div v-for="t in tabs" :key="t.id.toString" :class="cls(s, t)" role="tab" :title="title(t).v" draggable="true"
       @dragstart="s.dnd.start(t.id, event)" @dragend="s.dnd.end()" @dragover="s.dnd.over(Some(t.id), event)"
       @click="Tabs.go(t)" @mousedown="aux(t, event)">
+      <span v-for="c in color(t)" :key="c" :class='"cdot cl-" + c'></span>
       <span class="name">{{ title(t) }}</span>
       <span v-if="hasMentions(t)" class="badge">{{ mentionLabel(t) }}</span>
       <span v-else class="udot"></span>
@@ -64,6 +66,7 @@ def aux(t: TabItem, e: dom.Event): Unit =
 .tab.dragging { opacity: .45; }
 .tab.drop-before::before { content: ""; position: absolute; left: -2px; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; background: var(--accent, #2563eb); }
 .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cdot { width: 8px; height: 8px; border-radius: 3px; background: var(--cl); flex: none; }
 .udot { display: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent, #2563eb); flex: none; }
 .tab.unread .udot { display: inline-block; }
 .badge { background: var(--danger); color: #fff; border-radius: 999px; font-size: .65rem; padding: 0 .35rem; line-height: 1.4; flex: none; }

@@ -25,7 +25,7 @@ def richCls(props: Props) = computed { if (ImageFold.folded(props.m.id.toString)
     <div class="row top">
       <Avatar :user="props.m.author.map(person)" :size="32" />
       <div class="grow body">
-        <div><b>{{ name(props) }}</b> <span class="muted small">{{ Fmt.dateTime(props.m.createdAt) }}</span>
+        <div><b>{{ name(props) }}</b> <span class="muted small">{{ Keys.postedFull(props.m.createdAt) }}</span>
           <ImageFoldButton :messageId="props.m.id" :count="imageCount(props)" /></div>
         <div :class="richCls(props)" v-html="html(props)" v-rich="html(props)"></div>
         <div v-if="props.m.attachments.nonEmpty" class="muted small">📎 {{ props.m.attachments.map(_.fileName).mkString("、") }}</div>

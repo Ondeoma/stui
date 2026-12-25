@@ -90,18 +90,19 @@ final class WorkHoursStore(xa: Transactor[IO]) extends TxStore(xa) {
   // ---------------------------------------------------------------- 画面の個人設定
 
   def uiPrefs(userId: UUID): IO[UiPrefsDto] = {
-    val q = sql"select enter_sends, badge_mode, tabs, todo_calendar from app_user where id = $userId"
-      .query[(Boolean, String, Boolean, Boolean)]
+    val q = sql"select enter_sends, badge_mode, tabs, todo_calendar, time_format from app_user where id = $userId"
+      .query[(Boolean, String, Boolean, Boolean, String)]
     tx(q.option).map(_.fold(UiPrefsDto(true))(UiPrefsDto.apply.tupled))
   }
 
-  /** 入れた項目だけ変える（badgeMode は BadgeMode.all のどれか. 呼び出し側で確かめる）. */
+  /** 入れた項目だけ変える（badgeMode は BadgeMode.all、timeFormat は TimeFormat.all のどれか. 呼び出し側で確かめる）. */
   def setUiPrefs(userId: UUID, p: UiPrefsReq): IO[Unit] =
     tx(
       sql"""update app_user set enter_sends = coalesce(${p.enterSends}, enter_sends),
             badge_mode = coalesce(${p.badgeMode}, badge_mode),
             tabs = coalesce(${p.tabs}, tabs),
-            todo_calendar = coalesce(${p.todoCalendar}, todo_calendar) where id = $userId""".update.run.void
+            todo_calendar = coalesce(${p.todoCalendar}, todo_calendar),
+            time_format = coalesce(${p.timeFormat}, time_format) where id = $userId""".update.run.void
     )
 
   /** 画面を見ている（seconds 秒後まで）・見ていない. */
