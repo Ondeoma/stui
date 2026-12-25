@@ -89,7 +89,7 @@ def when(t: Timestamp) = Keys.timeFormat.mapC(f =>
 .tc:hover { border-color: var(--accent); }
 .tc.unread { border: 2px solid var(--accent); padding: calc(.8rem - 1px) calc(1rem - 1px); }
 .head { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-.badge { background: var(--accent); color: #fff; font-size: .78rem; font-weight: 700; padding: .12rem .6rem; border-radius: 999px; }
+.badge { background: var(--accent); color: var(--on-accent); font-size: .78rem; font-weight: 700; padding: .12rem .6rem; border-radius: 999px; }
 .where { font-size: .9rem; }
 .top { align-items: flex-start; gap: .6rem; }
 .body { min-width: 0; overflow-wrap: anywhere; }
@@ -98,7 +98,7 @@ def when(t: Timestamp) = Keys.timeFormat.mapC(f =>
 .more { color: var(--accent); font-size: .85rem; font-weight: 600; padding-top: .6rem; border-top: 1px solid var(--line); }
 .reply { display: flex; gap: .55rem; align-items: flex-start; padding-left: .4rem; }
 .meta { display: flex; gap: .45rem; align-items: center; flex-wrap: wrap; font-size: .88rem; }
-.latest { background: var(--danger); color: #fff; font-size: .72rem; font-weight: 700; padding: .05rem .45rem; border-radius: 4px; }
+.latest { background: var(--danger); color: var(--on-accent); font-size: .72rem; font-weight: 700; padding: .05rem .45rem; border-radius: 4px; }
 .dot { color: var(--accent); font-size: .8rem; font-weight: 700; }
 .text { font-size: .88rem; color: var(--muted); line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   overflow: hidden; }

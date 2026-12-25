@@ -30,6 +30,6 @@ def state(m: VoiceMemberDto): String = if (m.deafened) "🔕" else if (m.muted) 
 .vm.speaking .av { box-shadow: 0 0 0 2px #22c55e; }
 .vm.speaking { color: var(--side-fg); }
 .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.live { background: var(--danger); color: #fff; font-size: .58rem; font-weight: 800; border-radius: 4px; padding: 0 .25rem; letter-spacing: .03em; }
+.live { background: var(--danger); color: var(--on-accent); font-size: .58rem; font-weight: 800; border-radius: 4px; padding: 0 .25rem; letter-spacing: .03em; }
 .st { font-size: .75rem; }
 </style>

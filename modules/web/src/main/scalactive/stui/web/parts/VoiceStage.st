@@ -117,7 +117,7 @@ def bigTitle(s: State) = s.big.mapC(b => if (b) "チャットを広く表示" el
 .vstage.big { flex: 1 1 auto; height: auto; max-height: none; }
 .vhead { display: flex; align-items: center; gap: .5rem; flex: none; }
 .vt { font-weight: 700; }
-.live { background: var(--danger); color: #fff; font-size: .62rem; font-weight: 800; border-radius: 4px; padding: 0 .3rem; letter-spacing: .03em; }
+.live { background: var(--danger); color: var(--on-accent); font-size: .62rem; font-weight: 800; border-radius: 4px; padding: 0 .3rem; letter-spacing: .03em; }
 .shares { display: flex; flex-direction: column; gap: .4rem; flex: 1 1 auto; min-height: 0; }
 .share { position: relative; border-radius: 10px; overflow: hidden; background: #000; }
 .share.main { flex: 1 1 auto; min-height: 140px; }

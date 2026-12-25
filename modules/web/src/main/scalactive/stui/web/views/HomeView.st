@@ -258,7 +258,7 @@ def canManage(c: UUID): Boolean = Store.channel(c).exists(_.role.contains(Channe
 .unread .title, .unread .line:last-child { font-weight: 700; color: var(--fg); }
 .fbar { display: flex; justify-content: flex-end; padding: 0 1rem .4rem; flex: none; }
 .badge.dot { width: .6rem; height: .6rem; padding: 0; }
-.badge { flex: none; align-self: center; background: var(--danger); color: #fff; border-radius: 999px; font-size: .7rem; padding: 0 .45rem; line-height: 1.5; }
+.badge { flex: none; align-self: center; background: var(--danger); color: var(--on-accent); border-radius: 999px; font-size: .7rem; padding: 0 .45rem; line-height: 1.5; }
 /* 狭い画面: 右側の会話を一覧に重ねる */
 @media (max-width: 900px) {
   .opened .feed { flex: 1; border-right: none; min-width: 0; }

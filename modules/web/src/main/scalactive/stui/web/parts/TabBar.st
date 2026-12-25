@@ -69,7 +69,7 @@ def aux(t: TabItem, e: dom.Event): Unit =
 .cdot { width: 8px; height: 8px; border-radius: 3px; background: var(--cl); flex: none; }
 .udot { display: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent, #2563eb); flex: none; }
 .tab.unread .udot { display: inline-block; }
-.badge { background: var(--danger); color: #fff; border-radius: 999px; font-size: .65rem; padding: 0 .35rem; line-height: 1.4; flex: none; }
+.badge { background: var(--danger); color: var(--on-accent); border-radius: 999px; font-size: .65rem; padding: 0 .35rem; line-height: 1.4; flex: none; }
 .x { border: 0; background: none; color: inherit; opacity: .85; padding: 0 .25rem; font-size: 1rem; line-height: 1; border-radius: 4px; }
 .x:hover { opacity: 1; background: var(--hover); }
 .add { flex: none; border: 0; background: none; color: var(--side-fg); font-size: 1.05rem; padding: .2rem .55rem; border-radius: 6px; align-self: center; }

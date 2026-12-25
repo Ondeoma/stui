@@ -35,6 +35,6 @@ def leaveCls(props: Props) = cls(props, "vc leave")
 .vc:hover { filter: brightness(1.15); }
 .vc.off { background: rgba(239, 68, 68, .25); }
 .vc.on { background: rgba(34, 197, 94, .35); }
-.vc.leave { background: var(--danger); color: #fff; }
+.vc.leave { background: var(--danger); color: var(--on-accent); }
 .vc:disabled { opacity: .5; }
 </style>

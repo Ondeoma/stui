@@ -30,7 +30,7 @@ def hint(props: Props): String = Store.original(props.c).fold(Store.title(props.
 .ic.tint { color: var(--cl); font-weight: 700; }
 .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app { font-size: .6rem; border: 1px solid var(--side-muted); border-radius: 4px; padding: 0 .25rem; }
-.badge { background: var(--danger); color: #fff; border-radius: 999px; font-size: .7rem; padding: 0 .45rem; font-weight: 700; line-height: 1.5; }
+.badge { background: var(--danger); color: var(--on-accent); border-radius: 999px; font-size: .7rem; padding: 0 .45rem; font-weight: 700; line-height: 1.5; }
 /* 「⋯」は行に乗ったときだけ */
 .more { display: none; border: none; background: none; color: var(--side-muted); padding: 0 .3rem; font-size: .9rem; line-height: 1; border-radius: 5px; }
 .item:hover .more, .item:focus-within .more { display: inline-flex; }
