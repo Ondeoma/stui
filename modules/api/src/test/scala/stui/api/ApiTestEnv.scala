@@ -57,6 +57,7 @@ final class ApiTestEnv(xa: doobie.Transactor[IO],
     new AuthRoutes(None, users, channels, activity, sess, access, api).routes <+>
       new UserRoutes(users, activity, None, sbirds.auth.IdpDirectory.none, sess, access, api).routes <+>
       new EmojiRoutes(new EmojiStore(xa), None, sess, access).routes <+>
+      new NotifySoundRoutes(new NotifySoundStore(xa), blobs, sess, access).routes <+>
       new RecentEmojiRoutes(new sbirds.db.RecentEmojiStore(xa), sess, access).routes <+>
       new SidebarRoutes(new SidebarStore(xa), sess, access).routes <+>
       new WorkHoursRoutes(new WorkHoursStore(xa), sess, access).routes <+>

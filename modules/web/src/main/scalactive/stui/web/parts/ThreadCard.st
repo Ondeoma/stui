@@ -17,7 +17,6 @@ def unread(props: Props): Int = props.t.unread
 def go(props: Props, at: Option[java.util.UUID] = None): Unit =
   Router.go(Paths.message(props.t.channel.id, at.orElse(Some(root(props).id)), Some(root(props).id)))
 
-def where(props: Props): String = Store.prefix(props.t.channel.kind) + Store.titleOf(props.t.channel)
 
 def name(m: MessageDto): String =
   m.props.hcursor.get[String]("username").toOption.orElse(m.author.map(_.name)).getOrElse("（削除されたユーザー）")
@@ -32,7 +31,8 @@ def moreLabel(props: Props): String = {
 }
 
 /** 親のメッセージに埋め込んだ画像の数（たたむ）. */
-def imageCount(props: Props): Int = ImageFold.inline(root(props).html)
+def imageCount(props: Props): Int = pics(props).count
+def pics(props: Props): MessageImages = MessageImages.of(root(props).html)
 def richCls(s: State, props: Props) = computed {
   (if (s.open.v || !long(props)) "rich" else "rich clamp") + (if (ImageFold.folded(root(props).id.toString)) " imgs-folded" else "")
 }
@@ -55,7 +55,7 @@ def when(t: Timestamp): String =
   <div :class='if (unread(props) > 0) "tc unread" else "tc"' @click="go(props)">
     <div class="head">
       <span v-if="unread(props) > 0" class="badge">● 未読 {{ unread(props) }}件</span>
-      <b class="where">{{ where(props) }}</b>
+      <b class="where"><ChannelName :channel="props.t.channel" /></b>
       <span class="muted small">{{ root(props).replyCount }}件の返信</span>
     </div>
     <div class="row top">
@@ -63,8 +63,9 @@ def when(t: Timestamp): String =
       <div class="grow body">
         <div><b>{{ name(root(props)) }}</b> <span class="muted small" :title="Fmt.dateTime(root(props).createdAt)">{{ Fmt.at(root(props).createdAt) }}</span>
           <ImageFoldButton :messageId="root(props).id" :count="imageCount(props)" /></div>
-        <div :class="richCls(s, props)" v-html="root(props).html" v-rich="root(props).html"></div>
+        <div :class="richCls(s, props)" v-html="pics(props).text" v-rich="pics(props).text"></div>
         <button v-if="!s.open.v && long(props)" class="link small" @click.stop="s.open := true">続きを表示</button>
+        <ImageThumbs :messageId="root(props).id" :html="pics(props).thumbs" />
         <div v-if="root(props).attachments.nonEmpty" class="muted small">📎 {{ root(props).attachments.map(_.fileName).mkString("、") }}</div>
       </div>
     </div>

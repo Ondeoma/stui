@@ -27,6 +27,9 @@ def cls(s: State, t: TabItem) = computed {
   ).filter(_.nonEmpty).mkString(" ")
 }
 def title(t: TabItem) = computed { Store.channels.v; Tabs.title(t) }
+def channel(t: TabItem) = computed { Tabs.channel(t).map(Store.brief).toList }
+/** チャンネルの名前の前に出すもの（チャンネルでなければ、タブの名前そのもの）. */
+def lead(t: TabItem) = computed { if (Tabs.channel(t).isEmpty) Tabs.title(t) else if (t.root.isDefined) "🧵 " else "" }
 def color(t: TabItem) = Store.channels.mapC(cs => TabList.channelId(t.path).flatMap(id => cs.find(_.id.toString == id)).map(_.color).filter(_.nonEmpty).toList)
 def mentions(t: TabItem) = computed { Store.channels.v; Tabs.list.v; Tabs.unread(t)._2 }
 def mentionLabel(t: TabItem) = mentions(t).mapC(n => if (n > 99) "99+" else n.toString)
@@ -45,7 +48,7 @@ def aux(t: TabItem, e: dom.Event): Unit =
       @dragstart="s.dnd.start(t.id, event)" @dragend="s.dnd.end()" @dragover="s.dnd.over(Some(t.id), event)"
       @click="Tabs.go(t)" @mousedown="aux(t, event)">
       <span v-for="c in color(t)" :key="c" :class='"cdot cl-" + c'></span>
-      <span class="name">{{ title(t) }}</span>
+      <span class="name">{{ lead(t) }}<ChannelName v-for="c in channel(t)" :key="c.id" :channel="c" /></span>
       <span v-if="hasMentions(t)" class="badge">{{ mentionLabel(t) }}</span>
       <span v-else class="udot"></span>
       <button v-if="many" class="x" title="タブを閉じる" @click.stop="Tabs.close(t.id)">×</button>

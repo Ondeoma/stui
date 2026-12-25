@@ -1,5 +1,6 @@
 <script lang="scala">
 import stui.web.*
+import stui.web.parts.*
 import stui.shared.*
 
 // 入力途中の下書き（チャンネル・スレッドごと）
@@ -24,7 +25,7 @@ def empty(s: State) = s.list.data.mapC(_.exists(_.isEmpty))
     <p v-if="s.list.loading" class="muted">読み込み中…</p>
     <p v-if="empty(s)" class="muted">下書きはありません。入力途中のメッセージは自動で保存されます。</p>
     <div v-for="d in items(s)" class="draft" @click="open(d)">
-      <div class="muted small">{{ Store.prefix(d.channel.kind) }}{{ Store.titleOf(d.channel) }}{{ if (d.rootId.isDefined) "（スレッド）" else "" }}・{{ Fmt.ago(d.updatedAt) }}</div>
+      <div class="muted small"><ChannelName :channel="d.channel" />{{ if (d.rootId.isDefined) "（スレッド）" else "" }}・{{ Fmt.ago(d.updatedAt) }}</div>
       <div class="row"><span class="grow">{{ d.text }}</span><button class="small ghost" @click.stop="discard(s, d)">破棄</button></div>
     </div>
   </div>

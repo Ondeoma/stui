@@ -50,6 +50,7 @@ final class WorkHoursRoutes(store: WorkHoursStore, val sessions: SessionAuth, va
       body[UiPrefsReq](req)(p =>
         if p.badgeMode.exists(m => !BadgeMode.all.contains(m)) then err(ErrorCode.BadgeModeInvalid)
         else if p.timeFormat.exists(f => !TimeFormat.all.contains(f)) then err(ErrorCode.TimeFormatInvalid)
+        else if p.tabMax.exists(n => !TabList.validMax(n)) then err(ErrorCode.TabMaxInvalid)
         else store.setUiPrefs(s.user.id, p) *> store.uiPrefs(s.user.id).flatMap(Ok(_))
       )
     )

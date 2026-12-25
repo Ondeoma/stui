@@ -57,7 +57,9 @@ def images(props: Props): List[AttachmentDto] = props.m.attachments.filter(isIma
 def files(props: Props): List[AttachmentDto] = props.m.attachments.filterNot(isImage)
 
 /** 画像（本文に埋め込んだものと添付）の数. たためるのは 1 枚以上あるとき. */
-def imageCount(props: Props): Int = images(props).size + ImageFold.inline(props.m.html)
+def imageCount(props: Props): Int = pics(props).count
+/** 画像が 2 枚以上なら、本文から抜いて下に小さく並べる. */
+def pics(props: Props): MessageImages = MessageImages.of(props.m.html, images(props))
 def folded(props: Props) = computed { ImageFold.folded(props.m.id.toString) }
 def richCls(props: Props) = folded(props).mapC(f => if (f) "rich imgs-folded" else "rich")
 
@@ -176,7 +178,7 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
           <QuoteBox v-for="q in props.m.quote.toList" :key="q.id.toString" :q="q" :onOpen="Some(props.onOpenQuote)" />
           <div v-if="props.compact && !props.editing && imageCount(props) > 0" class="cfold"><ImageFoldButton :messageId="props.m.id" :count="imageCount(props)" /></div>
           <div v-if="!props.editing" :class="richCls(props)">
-            <div v-html="props.m.html" v-rich="props.m.html"></div>
+            <div v-html="pics(props).text" v-rich="pics(props).text"></div>
             <span v-if="edited(props)" class="muted small edited">（編集済み）</span>
           </div>
           <div v-if="props.editing" class="edit">
@@ -190,7 +192,8 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
             <div class="grow"><b>{{ meeting(props).map(_._2).getOrElse("") }}</b><div class="muted small">{{ AppNames.of("skaka") }} の Web 会議</div></div>
             <a class="btn primary small" :href='meeting(props).map(_._1).getOrElse("#")' target="_blank" rel="noopener">参加する</a>
           </div>
-          <div v-if="images(props).nonEmpty && !folded(props).v" class="images" v-rich="props.m.id">
+          <ImageThumbs v-if="!props.editing" :messageId="props.m.id" :html="pics(props).thumbs" />
+          <div v-if="images(props).nonEmpty && (props.editing || !pics(props).small) && !folded(props).v" class="images" v-rich="props.m.id">
             <span v-for="a in images(props)" :key="a.id" class="img"><img :src="a.url" :alt="a.fileName" :title="a.fileName" loading="lazy"></span>
           </div>
           <div v-if="files(props).nonEmpty" class="files">

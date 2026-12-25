@@ -45,7 +45,20 @@ export function createEditor(area, opts) {
   area.addEventListener('compositionstart', () => { composing = true })
   area.addEventListener('compositionend', () => { setTimeout(() => { composing = false }, 0) })
 
-  return createBaseEditor(area, opts, {
+  let editor = null
+  /** 本文の画像が min 枚以上あれば、本文から抜いて JSON で返す（下に小さく並べる. 元に戻す操作・変更の通知には残さない）。 */
+  const takeImages = (min) => {
+    const found = []
+    editor.state.doc.descendants((node, pos) => { if (node.type.name === 'image') found.push({ node, pos }) })
+    if (found.length < min) return []
+    const tr = editor.state.tr
+    found.slice().reverse().forEach(({ node, pos }) => tr.delete(pos, pos + node.nodeSize))
+    editor.view.dispatch(tr.setMeta('addToHistory', false).setMeta('skSilent', true))
+    return found.map(({ node }) => node.toJSON())
+  }
+
+  const base = createBaseEditor(area, opts, {
+    onCreate: (e) => { editor = e },
     extensions: opts.channels ? [channelMention(opts)] : [],
     // 行の先頭で ``` を打った時点でコードブロックにする（既定は ``` の後に空白が要り、チャットでは Enter で送られてしまう）。
     // 日本語の入力で打った全角の ｀｀｀ も同じに扱う。言語は、ブロックの上の一覧で選ぶ
@@ -71,4 +84,5 @@ export function createEditor(area, opts) {
       ...(opts.onArrowUp ? { ArrowUp: ({ editor }) => (editor.isEmpty ? (opts.onArrowUp(), true) : false) } : {}),
     } : {}),
   })
+  return { ...base, takeImages }
 }

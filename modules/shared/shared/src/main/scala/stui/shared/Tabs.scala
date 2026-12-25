@@ -8,12 +8,14 @@ import io.circe.{Decoder, Encoder}
  * anchor・offset は切り替える前のスクロールの位置（一番上に見えていたメッセージの要素の id と、その上端の位置）. 一番下なら None.
  * root はスレッドのタブ（そのスレッドだけのタブ. 通知・スレッドの一覧・「新しいタブで開く」から開いたもの）の親のメッセージ.
  * root の無い会話のタブは、チャンネルのタブ（その中で開いたスレッドも同じタブ）.
+ * seen は最後に見た順の番号（大きいほど新しい. 前の版で覚えたタブには無く、一番古いとみなす）.
  */
 final case class TabItem(id: Int,
                          path: String,
                          anchor: Option[String] = None,
                          offset: Double = 0,
-                         root: Option[String] = None)
+                         root: Option[String] = None,
+                         seen: Option[Int] = None)
   derives Encoder.AsObject, Decoder {
 
   /** 同じタブで開くものの鍵（スレッドのタブはチャンネルと別）. */
@@ -30,6 +32,12 @@ final case class TabList(tabs: List[TabItem] = Nil, current: Int = 0) derives En
 
   private def nextId: Int = tabs.map(_.id).maxOption.fold(1)(_ + 1)
 
+  /** タブ id に移り、一番新しく見たタブにする. */
+  private def look(id: Int): TabList = {
+    val n = tabs.flatMap(_.seen).maxOption.fold(1)(_ + 1)
+    TabList(tabs.map(t => if (t.id == id) t.copy(seen = Some(n)) else t), id)
+  }
+
   /**
    * path に移ったとき. 新しいタブで開くのは、newTab のときと、一覧（スレッド・保存など）から会話を開いたとき.
    * スレッドを新しいタブで開くなら、そのスレッドのタブ（無ければ足す. 同じチャンネルのタブとは別）に移る.
@@ -41,16 +49,16 @@ final case class TabList(tabs: List[TabItem] = Nil, current: Int = 0) derives En
     val root = TabList.threadOf(path).filter(_ => fresh)
     val k = root.fold(TabList.key(path))(r => TabList.key(path) + "/t:" + r)
     tabs.find(_.key == k) match {
-      case Some(t) => copy(tabs = tabs.map(x => if (x.id == t.id) x.copy(path = path) else x), current = t.id)
+      case Some(t) => copy(tabs = tabs.map(x => if (x.id == t.id) x.copy(path = path) else x)).look(t.id)
       case None =>
         active match {
           case Some(a) if !fresh =>
-            copy(tabs = tabs.map(x => if (x.id == a.id) TabItem(a.id, path) else x))
+            copy(tabs = tabs.map(x => if (x.id == a.id) TabItem(a.id, path) else x)).look(a.id)
           case _ =>
             val t = TabItem(nextId, path, root = root)
             val i = tabs.indexWhere(_.id == current)
             val at = if (i < 0) tabs.length else i + 1
-            TabList(tabs.take(at) ++ List(t) ++ tabs.drop(at), t.id).limited
+            TabList(tabs.take(at) ++ List(t) ++ tabs.drop(at), t.id).look(t.id)
         }
     }
   }
@@ -74,7 +82,7 @@ final case class TabList(tabs: List[TabItem] = Nil, current: Int = 0) derives En
     else {
       val rest = tabs.filterNot(_.id == id)
       val cur = if (current != id) current else rest.lift(i).orElse(rest.lift(i - 1)).fold(0)(_.id)
-      TabList(rest, cur)
+      if (cur == current) TabList(rest, cur) else TabList(rest, cur).look(cur)
     }
   }
 
@@ -91,13 +99,14 @@ final case class TabList(tabs: List[TabItem] = Nil, current: Int = 0) derives En
   def remember(id: Int, anchor: Option[String], offset: Double): TabList =
     copy(tabs = tabs.map(x => if (x.id == id) x.copy(anchor = anchor, offset = offset) else x))
 
-  def select(id: Int): TabList = if (tabs.exists(_.id == id)) copy(current = id) else this
+  def select(id: Int): TabList = if (tabs.exists(_.id == id)) look(id) else this
 
-  /** 多すぎるときは、今のタブ以外の左から閉じる. */
-  private def limited: TabList =
-    if (tabs.length <= TabList.Max) this
+  /** max 個を超えた分を、最後に見たのが古いタブから閉じる（今のタブは残す）. */
+  def limited(max: Int): TabList =
+    if (tabs.length <= max) this
     else {
-      val drop = tabs.filterNot(_.id == current).take(tabs.length - TabList.Max).map(_.id).toSet
+      val drop = tabs.filterNot(_.id == current).sortBy(t => (t.seen.getOrElse(0), t.id))
+        .take(tabs.length - max.max(1)).map(_.id).toSet
       copy(tabs = tabs.filterNot(t => drop(t.id)))
     }
 
@@ -108,14 +117,18 @@ final case class TabList(tabs: List[TabItem] = Nil, current: Int = 0) derives En
         if (acc.exists(x => x.id == t.id || x.key == t.key)) acc else acc :+ t
       )
     val l = TabList(ok, current)
-    (if (ok.exists(_.id == current)) l else l.copy(current = ok.headOption.fold(0)(_.id))).limited
+    if (ok.exists(_.id == current)) l else l.copy(current = ok.headOption.fold(0)(_.id))
   }
 }
 
 object TabList {
 
-  /** 開いておけるタブの数. */
-  val Max = 30
+  /** 開いておくタブの最大数（個人設定 UiPrefsDto.tabMax）の既定と、選べる範囲. */
+  val DefaultMax = 30
+  val MinMax = 1
+  val MaxMax = 50
+
+  def validMax(n: Int): Boolean = n >= MinMax && n <= MaxMax
 
   private val Conversation = "^/c/([0-9a-fA-F-]{36})(/.*)?$".r
 

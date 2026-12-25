@@ -16,15 +16,26 @@ import scala.scalajs.js.annotation.JSGlobal
 @js.native
 @JSGlobal("stuiEditor")
 private object EditorFacade extends js.Object {
-  def create(area: dom.Element, opts: js.Object): EditorJs = js.native
+  def create(area: dom.Element, opts: js.Object): ChatEditorJs = js.native
 }
 
-/** 画面から使うエディタの操作. */
-final class EditorHandle private[web] (ed: EditorJs, el: dom.Element, fileInput: dom.HTMLInputElement) {
-  def getJSON(): js.Any = ed.getJSON()
-  def setJSON(j: js.Any): Unit = ed.setJSON(j)
-  def isEmpty(): Boolean = ed.isEmpty()
-  def clear(): Unit = ed.clear()
+/** stui だけの操作（frontend/src/editor.js）. */
+@js.native
+private trait ChatEditorJs extends EditorJs {
+
+  /** 本文の画像が min 枚以上あれば、本文から抜いて返す（足りなければ空）. */
+  def takeImages(min: Int): js.Array[js.Any] = js.native
+}
+
+/** 画面から使うエディタの操作. 下に並べた画像（tray）も中身に含める. */
+final class EditorHandle private[web] (ed: EditorJs,
+                                       el: dom.Element,
+                                       fileInput: dom.HTMLInputElement,
+                                       tray: ImageTray) {
+  def getJSON(): js.Any = if (tray.isEmpty) ed.getJSON() else Editor.toJs(tray.join(Editor.fromJs(ed.getJSON())))
+  def setJSON(j: js.Any): Unit = { tray.clear(); ed.setJSON(j); tray.collect() }
+  def isEmpty(): Boolean = ed.isEmpty() && tray.isEmpty
+  def clear(): Unit = { tray.clear(); ed.clear() }
   def focus(): Unit = ed.focus()
   def insertText(t: String): Unit = ed.insertText(t)
   def pickFile(): Unit = fileInput.click()
@@ -246,7 +257,10 @@ object Editor {
     fileInput.style.display = "none"
 
     // 候補の一覧・メニューの項目は、エディタを作り終えてから選ばれる
-    var ed: EditorJs = null
+    var ed: ChatEditorJs = null
+    var tray: ImageTray = null
+    // 画像が 2 枚になったら下に移してから、中身が変わったことを知らせる
+    def changed(): Unit = { tray.collect(); onChange(tray.join(fromJs(ed.getJSON()))) }
     // メンションの候補: 人と、まとめて届くグループ（「グループ・3人」のように出す）.
     // 人は、打った文字で名前かメールアドレスを部分一致で絞る（メールアドレスは画面に渡さず、サーバーで絞る）
     // 上に出す人（スレッドで書いた人・チャンネルで最近書いた人. エディタごとに 1 度だけ読む）
@@ -285,7 +299,7 @@ object Editor {
           js.Dynamic.literal(
             id = c.id.toString,
             label = c.name,
-            icon = if (c.kind == ChannelKind.Private) "🔒" else "#"
+            icon = Store.icon(c)
           ).asInstanceOf[js.Object]
         )
         .toJSArray).toJSPromise
@@ -329,10 +343,12 @@ object Editor {
       enterSubmit = enterSubmit,
       enterSends = (() => Keys.enterSends.v): js.Function0[Boolean],
       onSubmit = (() => onSubmit()): js.Function0[Unit],
-      onChange = ((j: js.Any) => onChange(fromJs(j))): js.Function1[js.Any, Unit],
-      onArrowUp = onArrowUp.fold(null: js.Any)(f => (() => f()): js.Function0[Unit])
+      onChange = ((_: js.Any) => changed()): js.Function1[js.Any, Unit],
+      onArrowUp = onArrowUp.fold(null: js.Any)(f => (() => if (tray.isEmpty) f()): js.Function0[Unit])
     )
     ed = EditorFacade.create(area, o.asInstanceOf[js.Object])
+    tray = new ImageTray(el, n => ed.takeImages(n).toList.map(fromJs), () => changed())
+    tray.collect()
 
     // ツールバー
     fileInput.addEventListener(
@@ -366,7 +382,7 @@ object Editor {
       buttons.foreach((b, active) => b.classList.toggle("active", active.exists((t, a) => ed.isActive(t, a))))
     ed.onUpdate(() => { refresh(); renderCtx() })
     renderCtx()
-    new EditorHandle(ed, el, fileInput)
+    new EditorHandle(ed, el, fileInput, tray)
   }
 
 }

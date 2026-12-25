@@ -4,7 +4,7 @@ import org.scalajs.dom
 
 import scala.scalajs.js
 
-/** 入力中の文字（@ や # や /）の下に出す候補の一覧（Tiptap の Suggestion の render）. 項目は {label, icon?, iconClass?, hint?}. */
+/** 入力中の文字（@ や # や /）の下に出す候補の一覧（Tiptap の Suggestion の render）. 項目は {label, icon?, iconClass?, hint?}（icon は :名前: ならカスタム絵文字の画像）. */
 private object Popup {
 
   /** 開いている一覧の数（Enter で送るとき、候補を選ぶ Enter と区別する）. */
@@ -40,7 +40,15 @@ private object Popup {
           b.className = "sk-mention-item" + (if (i == selected) " selected" else "")
           (text(it.iconClass), text(it.icon)) match {
             case (Some(c), _) => val ic = span("sk-pop-icon"); ic.appendChild(span(c)); b.appendChild(ic)
-            case (_, Some(t)) => b.appendChild(span("sk-pop-icon", t))
+            case (_, Some(t)) => Emojis.image(t) match {
+                case Some(u) =>
+                  val img = dom.document.createElement("img").asInstanceOf[dom.HTMLImageElement]
+                  img.src = u
+                  img.alt = ""
+                  img.className = "emark"
+                  val ic = span("sk-pop-icon"); ic.appendChild(img); b.appendChild(ic)
+                case None => b.appendChild(span("sk-pop-icon", t))
+              }
             case _ => ()
           }
           val l = span(""); l.textContent = it.label.toString; b.appendChild(l)

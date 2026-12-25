@@ -539,21 +539,6 @@ object Voice {
     def leave(): Unit = tones(List(783.99, 523.25))
 
     private def tones(freqs: List[Double]): Unit = if (!deafened.v && Prefs.get("voice.sound", "on") == "on")
-      ctx().foreach { c =>
-        Try {
-          val t0 = c.currentTime.asInstanceOf[Double]
-          freqs.zipWithIndex.foreach { (f, i) =>
-            val o = c.createOscillator()
-            val g = c.createGain()
-            o.frequency.value = f
-            val st = t0 + i * 0.09
-            g.gain.setValueAtTime(0.0001, st)
-            g.gain.exponentialRampToValueAtTime(0.08, st + 0.02)
-            g.gain.exponentialRampToValueAtTime(0.0001, st + 0.16)
-            o.connect(g); g.connect(c.destination)
-            o.start(st); o.stop(st + 0.18)
-          }
-        }
-      }
+      ctx().foreach(c => Try(Tones.play(c, freqs.zipWithIndex.map((f, i) => Note(f, i * 0.09, 0.16)))))
   }
 }

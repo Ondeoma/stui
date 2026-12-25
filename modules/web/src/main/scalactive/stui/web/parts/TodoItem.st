@@ -77,7 +77,7 @@ def calIcon(p: String): String = if (p == TodoCalendar.Google) "☑️" else "�
       <div class="meta">
         <span v-if="props.t.dueDate.isDefined" :class="dueCls(props.t)">📅 {{ dueLabel(props.t) }}</span>
         <span v-for="a in props.t.assignee.toList" class="who"><UserAvatar :user="Some(a)" :size="16" :dot="false" /> {{ a.name }}</span>
-        <span v-if="props.showChannel && props.t.channel.isDefined" class="muted">{{ props.t.channel.map(c => Store.prefix(c.kind) + Store.titleOf(c)).getOrElse("") }}</span>
+        <span v-for="c in props.t.channel.filter(_ => props.showChannel).toList" :key="c.id" class="muted"><ChannelName :channel="c" /></span>
         <span v-if="props.t.notices.nonEmpty && !props.t.done" class="muted" :title='props.t.notices.map(TodoNotice.label).mkString("・")'>🔔 {{ props.t.notices.size.toString }}</span>
         <a v-for="k in props.t.skeaKey.toList" class="chipl" :href="skeaUrl(props, k)" target="_blank" rel="noopener">{{ skeaLabel(props, k) }}</a>
         <template v-for="e in props.t.events" :key="e.provider">

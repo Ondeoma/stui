@@ -8,3 +8,10 @@
 .rich p:empty::before { content: "\00a0"; }
 /* メッセージの画像をたたんだとき（ImageFold）は、本文に埋め込んだ画像も隠す（カスタム絵文字は残す） */
 .rich.imgs-folded img:not(.cemoji) { display: none; }
+/* 入力欄の画像が 2 枚以上のとき（ImageTray）は、本文の下に小さく並べる */
+.sk-imgs { display: flex; flex-wrap: wrap; gap: .5rem; padding: .4rem .8rem .5rem; max-height: 9.5rem; overflow-y: auto; }
+.sk-img { position: relative; flex: none; }
+.sk-img img { display: block; width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.sk-img button { position: absolute; top: -.35rem; right: -.35rem; width: 1.25rem; height: 1.25rem; padding: 0; justify-content: center; line-height: 1;
+  font-size: .85rem; border-radius: 50%; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+.sk-img button:hover { background: var(--hover); }

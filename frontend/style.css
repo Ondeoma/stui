@@ -223,6 +223,9 @@ header.top a.icon .dot { position: absolute; top: -4px; right: -6px; background:
 .rich blockquote { margin: .3rem 0; padding-left: .8rem; border-left: 3px solid var(--line); color: var(--muted); }
 .rich pre { margin: .3rem 0; }
 .rich img { max-width: min(100%, 420px); border-radius: 8px; }
+/* 画像が 2 枚以上の投稿（ImageThumbs）では、本文の下に同じ大きさで小さく並べる */
+.thumbs { display: flex; flex-wrap: wrap; gap: .4rem; margin: .35rem 0; }
+.thumbs img { width: 120px; height: 90px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--card); }
 .rich .mention { background: var(--accent-weak); color: var(--accent); border-radius: 4px; padding: 0 .2rem; font-weight: 600; }
 .rich .mention.me { background: rgba(250, 204, 21, .35); color: inherit; }
 .rich a.channel-ref, .sk-area a.channel-ref { background: var(--accent-weak); border-radius: 4px; padding: 0 .2rem; font-weight: 600; }
@@ -253,3 +256,6 @@ header.top a.icon .dot { position: absolute; top: -4px; right: -6px; background:
 /* 通知を許可してもらう案内（sbirds-lib の NotifyPrompt）. ヘッダーの下に出す */
 .notify-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; background: var(--accent-weak); border-bottom: 1px solid var(--line); font-size: .88rem; }
 .notify-prompt-text { flex: 1 1 18rem; }
+
+/* 絵文字 1 つ分の画像（カスタム絵文字. parts/EmojiMark.st・入力中の候補） */
+.emark { width: 1.2em; height: 1.2em; object-fit: contain; vertical-align: -.22em; }

@@ -56,8 +56,10 @@ def show(s: State): Unit = if (!s.open.v) s.root.foreach { el =>
 .rm { flex: none; align-self: flex-end; font-size: .7rem; line-height: 1.3; }
 .rl { border: none; background: none; padding: .05rem .25rem; font-size: inherit; line-height: inherit; color: var(--muted); border-radius: 5px; white-space: nowrap; }
 .rl:hover { color: var(--accent); background: var(--accent-weak); }
+/* 続きのある投稿は面の下の余白が狭いので、下に張り付かないように少し上げる */
+.msg:not(.last) .rm.mine { margin-bottom: .2rem; }
 /* ほかの人の投稿では、行に乗ったときだけ本文に重ねて出す（ふだんの幅を取らない） */
-.rm:not(.mine) { position: absolute; right: 1.1rem; bottom: .1rem; visibility: hidden; background: var(--msg-hover); border-radius: 5px; }
+.rm:not(.mine) { position: absolute; right: 1.1rem; bottom: .4rem; visibility: hidden; background: var(--msg-hover); border-radius: 5px; }
 .msg:hover .rm:not(.mine) { visibility: visible; }
 .rp { position: fixed; z-index: 400; width: 380px; max-width: calc(100vw - 16px); display: flex; gap: .8rem; overflow-y: auto; padding: .6rem .7rem;
   background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); font-size: .82rem; text-align: left; }

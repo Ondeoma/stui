@@ -172,6 +172,7 @@ final class ChannelRoutes(channels: ChannelStore,
         r.nickname.filter(_.trim.nonEmpty).traverse(DisplayName.valid(_, 80)) match {
           case Left(m) => err(ErrorCode.ChannelNicknameInvalid, m)
           case Right(_) if r.color.exists(!ChannelColor.valid(_)) => err(ErrorCode.ChannelColorInvalid)
+          case Right(_) if r.icon.exists(!ChannelMark.valid(_)) => err(ErrorCode.ChannelIconInvalid)
           case Right(_) => channels.setPrefs(id, s.user.id, r) *> channelDto(id, s)
         }
       )

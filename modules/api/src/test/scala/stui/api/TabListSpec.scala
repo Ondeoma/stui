@@ -85,13 +85,26 @@ class TabListSpec extends munit.FunSuite {
     assertEquals(l4.clean.tabs.length, 3)
   }
 
-  test("読み込んだものを整える. 数の上限") {
+  test("読み込んだものを整える") {
     val bad = TabList(List(TabItem(1, a), TabItem(2, a + "/t/x"), TabItem(3, "//evil"), TabItem(4, b)), 9)
     assertEquals(bad.clean, TabList(List(TabItem(1, a), TabItem(4, b)), 1))
-    val many = (1 to TabList.Max + 5).foldLeft(TabList())((l, i) =>
-      l.visit(f"/c/00000000-0000-0000-0000-$i%012d", true)
-    )
-    assertEquals(many.tabs.length, TabList.Max)
-    assert(many.active.isDefined)
+  }
+
+  test("最大数を超えたら、最後に見たのが古いタブから閉じる. 今のタブは残す") {
+    val l = TabList().visit(a, false).visit(b, true).visit(c, true)
+    val ids = l.tabs.map(_.id)
+    assertEquals(l.limited(3), l)
+    assertEquals(l.limited(2).tabs.map(_.path), List(b, c))
+    // a を見直してから足すと、次に古い b が閉じる
+    val d = "/c/00000000-0000-0000-0000-00000000000d"
+    assertEquals(l.select(ids(0)).visit(d, true).limited(3).tabs.map(_.path), List(a, d, c))
+    // 並べ替えても、見た順は変わらない
+    assertEquals(l.move(ids(0), None).limited(2).tabs.map(_.path), List(b, c))
+    // 閉じて隣に移ったタブも、見たことになる
+    assertEquals(l.select(ids(0)).close(ids(0)).limited(1).tabs.map(_.path), List(b))
+    // 前の版で覚えたタブ（seen が無い）は、開いた順. 今のタブは一番古くても残す
+    val old = TabList(List(TabItem(3, c), TabItem(1, a), TabItem(2, b)), 1)
+    assertEquals(old.limited(2).tabs.map(_.path), List(c, a))
+    assertEquals(old.limited(1).tabs.map(_.path), List(a))
   }
 }

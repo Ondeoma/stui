@@ -301,13 +301,13 @@ def notDm(s: State) = s.channel.mapC(_.exists(c => !ChannelKind.isDm(c.kind)))
 def canPost(s: State) = s.channel.mapC(_.exists(c => c.member && !c.archived))
 def canManage(s: State) = s.channel.mapC(c => c.exists(_.role.contains(ChannelRole.Admin)) || Store.me.v.exists(_.isAdmin))
 def isMember(s: State) = s.channel.mapC(_.exists(_.member))
-/** 自分の表示（表示名・色）はサイドバーからも変えられるので、一覧の新しい値で出す. */
-def mine(s: State) = computed { val all = Store.channels.v; s.channel.v.map(c => all.find(_.id == c.id).fold(c)(x => c.copy(nickname = x.nickname, color = x.color))) }
+/** 自分の表示（表示名・アイコン・色）はサイドバーからも変えられるので、一覧の新しい値で出す. */
+def mine(s: State) = computed { val all = Store.channels.v; s.channel.v.map(c => all.find(_.id == c.id).fold(c)(x => c.copy(nickname = x.nickname, color = x.color, icon = x.icon))) }
 def title(s: State) = mine(s).mapC(_.map(Store.title).getOrElse(""))
 def titleHint(s: State) = mine(s).mapC(_.flatMap(Store.original).fold("")(o => s"元の名前: $o"))
 def colorCls(s: State) = mine(s).mapC(c => "cdot cl-" + c.fold("")(_.color))
 def hasColor(s: State) = mine(s).mapC(_.exists(_.color.nonEmpty))
-def icon(s: State) = s.channel.mapC(_.map(Store.icon).getOrElse(""))
+def shown(s: State) = mine(s).mapC(_.toList)
 def voiceChannel(s: State) = s.channel.mapC(_.filter(_.voice).toList)
 def topic(s: State) = s.channel.mapC(_.map(c => if (c.topic.nonEmpty) c.topic else c.purpose).getOrElse(""))
 def memberCount(s: State) = s.channel.mapC(_.map(_.memberCount.toString).getOrElse(""))
@@ -329,7 +329,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
     <section class="chan">
       <header class="chead">
         <div class="ctitle">
-          <span v-if="hasColor(s)" :class="colorCls(s)"></span><span class="cicon">{{ icon(s) }}</span><h1 :title="titleHint(s)">{{ title(s) }}</h1>
+          <span v-if="hasColor(s)" :class="colorCls(s)"></span><span class="cicon"><ChannelIcon v-for="c in shown(s)" :key="c.icon + c.kind" :c="c" /></span><h1 :title="titleHint(s)">{{ title(s) }}</h1>
           <button v-if="isMember(s)" class="ghost star" title="お気に入り" @click="favorite(s, props)">{{ favIcon(s) }}</button>
           <span class="topic" :title="topic(s)">{{ topic(s) }}</span>
         </div>
@@ -360,7 +360,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
         <div v-if="s.loading" class="muted pad">読み込み中…</div>
         <div v-if="s.loadingOlder" class="muted small center">読み込み中…</div>
         <div v-if="showIntro(s)" class="intro">
-          <div class="big">{{ icon(s) }}</div>
+          <div class="big"><ChannelIcon v-for="c in shown(s)" :key="c.icon + c.kind" :c="c" /></div>
           <h2>{{ title(s) }}</h2>
           <p class="muted">{{ topic(s) }}</p>
           <div class="row intro-btns">

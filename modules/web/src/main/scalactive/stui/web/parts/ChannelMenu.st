@@ -1,7 +1,7 @@
 <script lang="scala">
 import stui.web.*
 
-// サイドバーの「⋯」で開くモーダル: 自分だけの表示名と色をその場で変えられる. 下に、押すとすぐ行う操作を並べる.
+// サイドバーの「⋯」で開くモーダル: 自分だけの表示名・アイコン・色をその場で変えられる. 下に、押すとすぐ行う操作を並べる.
 case class Props(menu: ChannelMenuOf)
 
 def close(): Unit = Store.channelMenu := None
@@ -10,7 +10,7 @@ def run(action: () => Unit): Unit = { close(); action() }
 
 <template>
   <Modal :onClose="_ => close()">
-    <h2>{{ Store.prefix(props.menu.channel.kind) }}{{ Store.title(props.menu.channel) }}</h2>
+    <h2><ChannelName :channel="Store.brief(props.menu.channel)" /></h2>
     <ChannelLook :channel="props.menu.channel" :onSaved="_ => close()" :onCancel="Some(() => close())" />
     <div class="acts">
       <button v-for="a in props.menu.actions" :key="a._1" type="button" class="act" @click="run(a._2)">{{ a._1 }}</button>

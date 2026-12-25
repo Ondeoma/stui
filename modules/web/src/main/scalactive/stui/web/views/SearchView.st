@@ -80,7 +80,7 @@ def filters: List[(String, String)] = List("in:#" -> "チャンネル", "from:@"
       <h3>ファイル</h3>
       <div v-for="f in files(s)" :key="f.attachment.id" class="file">
         <a :href="f.attachment.url" target="_blank" rel="noopener">📎 {{ f.attachment.fileName }}</a>
-        <span class="muted small">{{ Store.prefix(f.channel.kind) }}{{ Store.titleOf(f.channel) }}・{{ f.createdBy.map(_.name).getOrElse("") }}・{{ Fmt.ago(f.createdAt) }}</span>
+        <span class="muted small"><ChannelName :channel="f.channel" />・{{ f.createdBy.map(_.name).getOrElse("") }}・{{ Fmt.ago(f.createdAt) }}</span>
       </div>
     </div>
     <div v-if="s.result.mapC(_.isDefined)" class="section">

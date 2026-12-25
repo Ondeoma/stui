@@ -76,8 +76,28 @@ object Store {
   /** 表示中のチャンネル. */
   def viewingId: Option[UUID] = viewing
 
-  /** チャンネルの印（ボイスチャンネルは 🔊）. */
-  def icon(c: ChannelDto): String = if (c.voice) "🔊" else ChannelKind.icon(c.kind)
+  /** 自分で付けたアイコン（登録が消えたカスタム絵文字は除く）. */
+  private def ownIcon(c: ChannelDto): Option[String] =
+    Option(c.icon).filter(e => e.nonEmpty && Reactions.customName(e).forall(n => Emojis.custom.v.exists(_.name == n)))
+
+  /** チャンネルの元の印（ボイスチャンネルは 🔊）. */
+  def kindIcon(c: ChannelDto): String = if (c.voice) "🔊" else ChannelKind.icon(c.kind)
+
+  /** チャンネルの印（自分で付けたアイコンがあればそれ）. */
+  def icon(c: ChannelDto): String = ownIcon(c).getOrElse(kindIcon(c))
+
+  /** 名前の前に付ける印（DM には、アイコンを付けたときだけ）. */
+  def markOf(b: ChannelBrief): Option[String] = channel(b.id) match {
+    case Some(c) => ownIcon(c).orElse(Option.when(!ChannelKind.isDm(c.kind))(kindIcon(c)))
+    case None => Option.when(!ChannelKind.isDm(b.kind))(ChannelKind.icon(b.kind))
+  }
+
+  /** 公開・非公開の別（アイコンを変えていても分かるように、カーソルを乗せたときに出す）. */
+  def kindLabel(c: ChannelDto): String =
+    if (ChannelKind.isDm(c.kind)) ""
+    else (if (c.kind == ChannelKind.Private) "非公開" else "公開") + (if (c.voice) "のボイスチャンネル" else "チャンネル")
+
+  def brief(c: ChannelDto): ChannelBrief = ChannelBrief(c.id, c.name, c.kind)
 
   /** システム管理者か. */
   def isAdmin = me.mapC(_.exists(_.isAdmin))
@@ -232,10 +252,21 @@ object Store {
         }
       }
     Api.unread().foreach { u =>
-      if (u.unread > unread.v.unread) desktopNotify()
+      if (u.unread > unread.v.unread) {
+        desktopNotify()
+        // 画面を開いたときに、もとからあった未読では鳴らさない
+        if (unreadKnown) Chime.notified(() => latestUnread().map(_.map(_.id)), claim(_, "stui.chimed"))
+      }
+      unreadKnown = true
       if (u != unread.v) { unread := u; updateTitle() }
     }
   }
+
+  private var unreadKnown = false
+
+  /** 一番新しい、読んでいない通知. */
+  private def latestUnread(): Future[Option[NotificationDto]] =
+    Api.notifications(Nil, unread = true).map(_.items.headOption)
 
   /** 自分の操作の直後. */
   def changed(): Unit = dom.window.setTimeout(() => poll(), 200)
@@ -250,8 +281,8 @@ object Store {
       !js.isUndefined(js.Dynamic.global.Notification) &&
       js.Dynamic.global.Notification.permission.asInstanceOf[String] == "granted"
     )
-      sbirds.web.Pwa.state().filter(_ != "on").flatMap(_ => Api.notifications(Nil, unread = true)).foreach(
-        _.items.headOption.filter(n => claim(n.id)).foreach { n =>
+      sbirds.web.Pwa.state().filter(_ != "on").flatMap(_ => latestUnread()).foreach(
+        _.filter(n => claim(n.id, "stui.notified")).foreach { n =>
           val no = js.Dynamic.newInstance(js.Dynamic.global.Notification)(
             n.title,
             js.Dynamic.literal(
@@ -268,11 +299,11 @@ object Store {
         }
       )
 
-  /** 同じ通知を、開いているほかのタブと二重に出さない（先に出したタブだけが出す. 最近の20件を覚える）. */
-  private def claim(id: UUID): Boolean = scala.util.Try {
+  /** 同じ通知を、開いているほかのタブと二重に出さない・鳴らさない（先に出したタブだけが出す. 最近の20件を key に覚える）. */
+  private def claim(id: UUID, key: String): Boolean = scala.util.Try {
     val ls = dom.window.localStorage
-    val seen = Option(ls.getItem("stui.notified")).getOrElse("").split(',').filter(_.nonEmpty).toList
-    !seen.contains(id.toString) && { ls.setItem("stui.notified", (id.toString :: seen.take(19)).mkString(",")); true }
+    val seen = Option(ls.getItem(key)).getOrElse("").split(',').filter(_.nonEmpty).toList
+    !seen.contains(id.toString) && { ls.setItem(key, (id.toString :: seen.take(19)).mkString(",")); true }
   }.getOrElse(true)
 
   // ---------------------------------------------------------------- 画面を見ている間のプッシュ通知

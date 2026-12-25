@@ -103,7 +103,7 @@ def moveTo(id: UUID, zone: String, before: Option[UUID]): Unit = {
   }
 }
 
-/** チャンネルの「⋯」: URL のコピー・自分だけの表示名と色・上へ・下へ・グループへ移す・グループから外す・新しいグループへ. */
+/** チャンネルの「⋯」: URL のコピー・自分だけの表示名・アイコン・色・上へ・下へ・グループへ移す・グループから外す・新しいグループへ. */
 def channelMenu(c: ChannelDto, zone: String, e: dom.Event): Unit = {
   e.preventDefault(); e.stopPropagation()
   val ids = if (zone.isEmpty) Nil else zoneIds(zone)

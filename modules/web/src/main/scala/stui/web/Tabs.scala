@@ -20,7 +20,11 @@ object Tabs {
 
   val list: RV[TabList] = RV(TabList())
 
-  private val StoreKey = "stui.tabs"
+  /** 覚える場所の鍵. "stui.tabs" は個人設定（Keys.tabs）の控えが使うので、別の名前にする. */
+  private val StoreKey = "stui.openTabs"
+
+  /** 前の版の鍵（更新したときに、開いているタブを引き継ぐため. 設定の控えが入っていれば読めないので飛ばす）. */
+  private val OldStoreKey = "stui.tabs"
 
   /** 次の移動を新しいタブで開く（通知から開いたとき・Ctrl+クリック・「＋」）. */
   private var forceNew = false
@@ -53,6 +57,7 @@ object Tabs {
     }
     Router.afterEach((to, _) => if (enabled) arrive(pathOf(to)))
     watch(Keys.tabs)((_, on) => if (on) { if (started) set(list.v.visit(here, newTab = true)) else start() })
+    watch(Keys.tabMax)((_, _) => if (enabled && started) set(list.v))
     watch(Store.me)((_, m) => if (m.isDefined) start())
   }
 
@@ -67,12 +72,14 @@ object Tabs {
   private def start(): Unit = if (enabled && !started) {
     started = true
     val saved = List(dom.window.sessionStorage, dom.window.localStorage).iterator
-      .flatMap(s => scala.util.Try(Option(s.getItem(StoreKey))).toOption.flatten)
+      .flatMap(s => List(StoreKey, OldStoreKey).flatMap(k => scala.util.Try(Option(s.getItem(k))).toOption.flatten))
       .flatMap(j => decode[TabList](j).toOption).nextOption().getOrElse(TabList()).clean
     set(saved.visit(here, newTab = true))
   }
 
-  private def set(l: TabList): Unit = {
+  /** 並びを変えて覚える. 個人設定の最大数を超えた分は、最後に見たのが古いタブから閉じる. */
+  private def set(next: TabList): Unit = {
+    val l = next.limited(Keys.tabMax.v)
     list := l
     val j = l.asJson.noSpaces
     scala.util.Try(dom.window.sessionStorage.setItem(StoreKey, j))
@@ -83,9 +90,10 @@ object Tabs {
   private def arrive(path: String): Unit = if (started) {
     val before = list.v
     val prev = before.current
-    val l = target.filter(id => before.tabs.exists(_.id == id)).fold(before.visit(path, forceNew))(id =>
-      before.select(id).copy(tabs = before.tabs.map(x => if (x.id == id) x.copy(path = path) else x))
-    )
+    val l = target.filter(id => before.tabs.exists(_.id == id)).fold(before.visit(path, forceNew)) { id =>
+      val moved = before.select(id)
+      moved.copy(tabs = moved.tabs.map(x => if (x.id == id) x.copy(path = path) else x))
+    }
     forceNew = false
     target = None
     set(l)
@@ -167,10 +175,14 @@ object Tabs {
 
   def move(id: Int, before: Option[Int]): Unit = set(list.v.move(id, before))
 
-  /** タブの名前. */
+  /** タブで開いているチャンネル・DM. */
+  def channel(t: TabItem): Option[ChannelDto] =
+    TabList.channelId(t.path).flatMap(id => scala.util.Try(UUID.fromString(id)).toOption).flatMap(Store.channel)
+
+  /** タブの名前（文字だけ）. */
   def title(t: TabItem): String = TabList.channelId(t.path) match {
-    case Some(id) =>
-      val name = scala.util.Try(UUID.fromString(id)).toOption.flatMap(Store.channel)
+    case Some(_) =>
+      val name = channel(t)
         .fold("チャンネル")(c => (if (c.voice) "🔊 " else Store.prefix(c.kind)) + Store.title(c))
       if (t.root.isDefined) "🧵 " + name else name
     case None => TabList.label(t.path)

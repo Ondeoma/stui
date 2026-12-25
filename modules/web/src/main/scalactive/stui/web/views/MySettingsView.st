@@ -36,6 +36,13 @@ def initState() = State(upload = useAction())
 /** プッシュ通知を押したときの開き方を変える（"focus" なら、開いている画面にタブを足して開く）. */
 def setOpenMode(s: State, mode: String): Unit =
   Toasts.report(sbirds.web.Pwa.setOpenMode(mode))(m => { s.openMode := m; Toasts.show("保存しました") })
+/** 開いておくタブの最大数を変える. 範囲の外は範囲に収め、数でなければ元に戻す. */
+def setTabMax(e: dom.Event): Unit = {
+  val el = e.target.asInstanceOf[dom.HTMLInputElement]
+  val n = el.value.toDoubleOption.fold(Keys.tabMax.v)(_.toInt.max(TabList.MinMax).min(TabList.MaxMax))
+  el.value = n.toString
+  if (n != Keys.tabMax.v) Keys.setTabMax(n)
+}
 def openCls(s: State, mode: String) = s.openMode.mapC(m => if (m == mode) "chip active" else "chip")
 
 def mounted(s: State): Unit = {
@@ -224,6 +231,11 @@ def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
       <div class="field"><span>タブ機能</span>
         <label class="check"><input type="checkbox" :checked="Keys.tabs.v" @change="Keys.setTabs(event.checked)"> 画面の上部にタブの列を出し、チャンネル・DM・スレッドをタブで開いておく</label>
         <span class="muted small">プッシュ通知やメールなどのリンクから開いた会話や、サイドバーを {{ Keys.mod }}+クリックしたチャンネルは新しいタブで開きます。開いているタブはこの端末に記憶します。</span>
+        <div v-if="Keys.tabs" class="sub">
+          <label class="tabmax small">開いておくタブの最大数
+            <input type="number" :min="TabList.MinMax.toString" :max="TabList.MaxMax.toString" :value="Keys.tabMax.v.toString" @change="setTabMax(event)"></label>
+          <span class="muted small">最大数を超えると、最後に見たのが古いタブから自動で閉じます（{{ TabList.MinMax }}〜{{ TabList.MaxMax }}）。減らすと、超えている分はすぐに閉じます。書きかけの文章は下書きに残ります。</span>
+        </div>
         <div v-if="Keys.tabs" class="sub"><span class="small">プッシュ通知を押したとき</span>
           <div class="chips">
             <button :class='openCls(s, "focus")' title="開いている画面があれば、その画面にタブを足して開きます" @click='setOpenMode(s, "focus")'>開いている画面で切り替える（タブを足す）</button>
@@ -239,6 +251,8 @@ def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
       <label class="check"><input type="checkbox" :checked="s.desktop.v" @change="setDesktop(s, event.checked)"> 画面を開いていないとき、デスクトップに通知を出す（この端末）</label>
       <p><PushToggle /></p>
       <label class="check"><input type="checkbox" :checked="s.whileViewing.v" @change="setWhileViewing(s, event.checked)"> 画面を見ているときもプッシュ通知を送る（オフにすると、stui の画面を見ている間は、どの端末にもプッシュ通知を送りません）</label>
+      <h3>通知音</h3>
+      <ChimeSettings />
       <h3>営業時間（プッシュ通知を送る時間）</h3>
       <WorkHoursSettings />
       <h3>メール</h3>
@@ -323,6 +337,8 @@ def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
 .avatar-row { margin-bottom: .8rem; gap: 1rem; }
 .scopes { margin: .5rem 0; }
 .sub { display: flex; flex-direction: column; gap: .3rem; margin-top: .5rem; }
+.tabmax { display: flex; align-items: center; gap: .5rem; }
+.field .tabmax input:not([type="checkbox"]):not([type="radio"]) { width: 5rem; }
 .created { border: 1px solid var(--ok); border-radius: 8px; padding: .8rem 1rem; margin: 1rem 0; background: color-mix(in srgb, var(--ok) 8%, transparent); }
 .keytext { background: var(--side); padding: .3rem .5rem; border-radius: 5px; word-break: break-all; font-size: .8rem; }
 .keys { margin-top: 1rem; }

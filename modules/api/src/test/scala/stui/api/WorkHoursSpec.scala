@@ -207,6 +207,9 @@ class WorkHoursSpec extends ApiDbSuite {
         _ <- hours.setUiPrefs(a, UiPrefsReq(tabs = Some(true)))
         p3 <- hours.uiPrefs(a)
         _ = assertEquals(p3, UiPrefsDto(false, BadgeMode.Mentions, tabs = true))
+        _ <- hours.setUiPrefs(a, UiPrefsReq(tabMax = Some(5)))
+        p4 <- hours.uiPrefs(a)
+        _ = assertEquals(p4, p3.copy(tabMax = Some(5)))
         pb <- hours.uiPrefs(b)
         _ = assertEquals(pb, UiPrefsDto(true, BadgeMode.Bell))
         // プッシュ通知に添える数: メンションと DM だけ（チャンネルの新着 1 件は数えない）

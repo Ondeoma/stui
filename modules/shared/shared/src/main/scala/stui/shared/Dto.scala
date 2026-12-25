@@ -199,7 +199,8 @@ final case class ChannelBrief(id: UUID, name: String, kind: String) derives Enco
 /**
  * チャンネル. member 以下は自分にとっての値（参加していなければ member = false）.
  * dmUsers は DM・グループ DM の自分以外の参加者（自分だけの DM なら自分）.
- * nickname は自分だけの表示名（空なら元の名前）、color は自分だけのカラーラベル（ChannelColor. 空なら無し）.
+ * nickname は自分だけの表示名（空なら元の名前）、color は自分だけのカラーラベル（ChannelColor. 空なら無し）、
+ * icon は自分だけのアイコン（ChannelMark. 空なら公開・非公開などの元の印）.
  */
 final case class ChannelDto(id: UUID,
                             name: String,
@@ -222,7 +223,8 @@ final case class ChannelDto(id: UUID,
                             dmUsers: List[UserBrief],
                             voice: Boolean = false,
                             nickname: String = "",
-                            color: String = "") derives Encoder.AsObject, Decoder
+                            color: String = "",
+                            icon: String = "") derives Encoder.AsObject, Decoder
 
 final case class CreateChannelReq(name: String,
                                   kind: String,
@@ -245,8 +247,16 @@ final case class MemberPrefReq(favorite: Option[Boolean],
                                notifyLevel: Option[String],
                                hidden: Option[Boolean],
                                nickname: Option[String] = None,
-                               color: Option[String] = None)
+                               color: Option[String] = None,
+                               icon: Option[String] = None)
   derives Encoder.AsObject, Decoder
+
+/** チャンネルの自分だけのアイコン: 絵文字 1 つか、カスタム絵文字の :名前:. */
+object ChannelMark {
+
+  /** 付けられる値（空は「元の印に戻す」）. */
+  def valid(e: String): Boolean = e.isEmpty || (e.length <= 80 && Reactions.valid(e))
+}
 
 /** チャンネルのカラーラベル（自分だけの色分け）. 色そのものは画面の CSS（.cl-<値>）で決める. */
 object ChannelColor {
@@ -970,6 +980,7 @@ final case class PushPrefsReq(whileViewing: Option[Boolean] = None, mailOffline:
 /**
  * 画面の個人設定（どの端末でも同じ）. enterSends が false なら、入力欄の Enter は改行で、Ctrl（Cmd）+Enter で送る.
  * tabs が true なら、画面の上部にタブの列を出し、チャンネル・DM・スレッドをタブで開いておける（TabList）.
+ * tabMax は開いておくタブの最大数（TabList.MinMax〜TabList.MaxMax. 超えたら、最後に見たのが古いタブから閉じる）.
  * timeFormat は投稿日時の形式（TimeFormat）. timeRelative は 1 時間以内の投稿を「3分前」のように書くか（無ければ書く）.
  */
 final case class UiPrefsDto(enterSends: Boolean,
@@ -977,7 +988,8 @@ final case class UiPrefsDto(enterSends: Boolean,
                             tabs: Boolean = false,
                             todoCalendar: Boolean = true,
                             timeFormat: String = TimeFormat.Default,
-                            timeRelative: Option[Boolean] = Some(true))
+                            timeRelative: Option[Boolean] = Some(true),
+                            tabMax: Option[Int] = Some(TabList.DefaultMax))
   derives Encoder.AsObject, Decoder
 
 /** 画面の個人設定を変える（入れた項目だけ変える）. */
@@ -986,8 +998,19 @@ final case class UiPrefsReq(enterSends: Option[Boolean] = None,
                             tabs: Option[Boolean] = None,
                             todoCalendar: Option[Boolean] = None,
                             timeFormat: Option[String] = None,
-                            timeRelative: Option[Boolean] = None)
+                            timeRelative: Option[Boolean] = None,
+                            tabMax: Option[Int] = None)
   derives Encoder.AsObject, Decoder
+
+/** 本人が登録した通知音. url は中身（登録し直すと変わる）. */
+final case class NotifySoundDto(name: String, url: String) derives Encoder.AsObject, Decoder
+
+/** 通知音に登録できる音声の上限（長さは画面の側で確かめる）. */
+object NotifySound {
+  val MaxBytes: Long = 1024L * 1024
+  val MaxSeconds = 10
+  def url(id: UUID): String = s"/api/me/notify-sound/file?v=$id"
+}
 
 /** タブの題名・タブのアイコン・アプリのアイコンに出す未読の数え方（個人設定）. プッシュ通知で付ける印も同じ数え方にする. */
 object BadgeMode {

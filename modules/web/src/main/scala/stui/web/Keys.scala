@@ -3,12 +3,12 @@ package stui.web
 import io.circe.syntax.*
 import io.github.ondeoma.scalactive.components.ComponentManager.*
 import sbirds.web.Times
-import stui.shared.{BadgeMode, UiPrefsDto, UiPrefsReq}
+import stui.shared.{BadgeMode, TabList, UiPrefsDto, UiPrefsReq}
 
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 
 /**
- * キー操作の表記と、画面の個人設定（Enter で送るか・未読の数え方・タブ機能・投稿日時の書き方）.
+ * キー操作の表記と、画面の個人設定（Enter で送るか・未読の数え方・タブ機能と最大数・投稿日時の書き方）.
  * Mac（iPhone・iPad を含む）では Ctrl を Cmd、Alt を Option と書く（判定できないときは Ctrl のまま）.
  */
 object Keys {
@@ -42,29 +42,37 @@ object Keys {
 
   private def keepTabs(on: Boolean): Unit = { tabs := on; Prefs.set("tabs", if (on) "1" else "0") }
 
+  /** 開いておくタブの最大数. */
+  val tabMax: RV[Int] =
+    RV(Prefs.get("tabMax", "").toIntOption.filter(TabList.validMax).getOrElse(TabList.DefaultMax))
+
+  private def keepTabMax(n: Int): Unit = { tabMax := n; Prefs.set("tabMax", n.toString) }
+
+  /** サーバーに保存する. できなければ undo で元に戻す. */
+  private def save(req: UiPrefsReq)(undo: => Unit): Unit =
+    Api.put[UiPrefsDto]("/api/me/ui-prefs", req.asJson).failed.foreach { e =>
+      undo
+      Toasts.error(e)
+    }
+
   /** 投稿日時の形式（TimeFormat）を変えて、サーバーに保存する. */
   def setTimeFormat(f: String): Unit = {
     val before = Times.format.v
     Times.setFormat(f)
-    Api.put[UiPrefsDto]("/api/me/ui-prefs", UiPrefsReq(timeFormat = Some(f)).asJson).failed.foreach { e =>
-      Times.setFormat(before)
-      Toasts.error(e)
-    }
+    save(UiPrefsReq(timeFormat = Some(f)))(Times.setFormat(before))
   }
 
   /** 1 時間以内の投稿を「3分前」のように書くかを変えて、サーバーに保存する. */
   def setTimeRelative(on: Boolean): Unit = {
     val before = Times.relative.v
     Times.setRelative(on)
-    Api.put[UiPrefsDto]("/api/me/ui-prefs", UiPrefsReq(timeRelative = Some(on)).asJson).failed.foreach { e =>
-      Times.setRelative(before)
-      Toasts.error(e)
-    }
+    save(UiPrefsReq(timeRelative = Some(on)))(Times.setRelative(before))
   }
 
   /** サーバーから読む（ログインした後）. */
   def load(): Unit = Api.get[UiPrefsDto]("/api/me/ui-prefs").foreach { p =>
-    keep(p.enterSends); keepBadge(p.badgeMode); keepTabs(p.tabs); Times.setFormat(p.timeFormat)
+    keep(p.enterSends); keepBadge(p.badgeMode); keepTabMax(p.tabMax.getOrElse(TabList.DefaultMax)); keepTabs(p.tabs)
+    Times.setFormat(p.timeFormat)
     Times.setRelative(p.timeRelative.getOrElse(true))
   }
 
@@ -72,30 +80,28 @@ object Keys {
   def setTabs(on: Boolean): Unit = {
     val before = tabs.v
     keepTabs(on)
-    Api.put[UiPrefsDto]("/api/me/ui-prefs", UiPrefsReq(tabs = Some(on)).asJson).failed.foreach { e =>
-      keepTabs(before)
-      Toasts.error(e)
-    }
+    save(UiPrefsReq(tabs = Some(on)))(keepTabs(before))
+  }
+
+  /** 開いておくタブの最大数を変えて、サーバーに保存する. */
+  def setTabMax(n: Int): Unit = {
+    val before = tabMax.v
+    keepTabMax(n)
+    save(UiPrefsReq(tabMax = Some(n)))(keepTabMax(before))
   }
 
   /** 変えて、サーバーに保存する（保存できなければ元に戻す）. */
   def setEnterSends(on: Boolean): Unit = {
     val before = enterSends.v
     keep(on)
-    Api.put[UiPrefsDto]("/api/me/ui-prefs", UiPrefsReq(enterSends = Some(on)).asJson).failed.foreach { e =>
-      keep(before)
-      Toasts.error(e)
-    }
+    save(UiPrefsReq(enterSends = Some(on)))(keep(before))
   }
 
   /** 未読の数え方を変えて、サーバーに保存する（プッシュ通知の印も同じ数え方になる）. */
   def setBadgeMode(m: String): Unit = {
     val before = badgeMode.v
     keepBadge(m)
-    Api.put[UiPrefsDto]("/api/me/ui-prefs", UiPrefsReq(badgeMode = Some(m)).asJson).failed.foreach { e =>
-      keepBadge(before)
-      Toasts.error(e)
-    }
+    save(UiPrefsReq(badgeMode = Some(m)))(keepBadge(before))
   }
 
   /** 入力欄の下に出す説明（送る・改行のキー）. */

@@ -19,13 +19,15 @@ object ApiCatalog {
     Endpoint(
       "GET",
       "/api/me/ui-prefs",
-      "画面の個人設定 {enterSends: Enter で送るか（false なら Enter で改行し Ctrl+Enter で送る）, badgeMode: 未読の数え方（bell・bell_unread・mentions・off）, tabs: タブ機能を使うか}"
+      "画面の個人設定 {enterSends: Enter で送るか（false なら Enter で改行し Ctrl+Enter で送る）, badgeMode: 未読の数え方（bell・bell_unread・mentions・off）, tabs: タブ機能を使うか, tabMax: 開いておくタブの最大数}"
     ),
     Endpoint(
       "PUT",
       "/api/me/ui-prefs",
-      "画面の個人設定を変える {enterSends?, badgeMode?, tabs?, timeFormat?, timeRelative?: 1 時間以内の投稿を「3分前」のように書くか}（入れた項目だけ変える）"
+      "画面の個人設定を変える {enterSends?, badgeMode?, tabs?, timeFormat?, timeRelative?: 1 時間以内の投稿を「3分前」のように書くか, tabMax?: 開いておくタブの最大数（1〜50）}（入れた項目だけ変える）"
     ),
+    Endpoint("GET", "/api/me/notify-sound", "登録した通知音 {name, url}（無ければ null）"),
+    Endpoint("GET", "/api/me/notify-sound/file", "登録した通知音の中身"),
     Endpoint("POST", "/api/me/viewing", "画面を見ているかを知らせる {viewing}（見ている間は30秒ごと）"),
     Endpoint(
       "GET",
@@ -62,7 +64,7 @@ object ApiCatalog {
     Endpoint(
       "PATCH",
       "/api/channels/{channelId}/prefs",
-      "自分の設定 {favorite?, muted?, notifyLevel?: default|all|mention|none, hidden?, nickname?, color?}（nickname は自分だけの表示名、color は自分だけのカラーラベル. 空で外す）"
+      "自分の設定 {favorite?, muted?, notifyLevel?: default|all|mention|none, hidden?, nickname?, color?, icon?}（nickname は自分だけの表示名、color は自分だけのカラーラベル、icon は自分だけのアイコン（絵文字 1 つか、カスタム絵文字の :名前:）. 空で外す）"
     ),
     Endpoint("POST", "/api/channels/{channelId}/read", "既読にする {seq}（0 なら最新まで）"),
     Endpoint(

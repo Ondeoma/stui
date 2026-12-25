@@ -23,7 +23,7 @@ case class Entry(key: String, channel: ChannelBrief, sel: Sel, head: String, lin
                  thread: Boolean, live: Boolean, notice: Option[UUID])
 
 /** 一覧の1行（表示に使う値をまとめて持つ）. */
-case class Line(e: Entry, title: String, unread: Int, selected: Boolean, color: String)
+case class Line(e: Entry, unread: Int, selected: Boolean, color: String)
 
 object Mode {
   val All = ""
@@ -136,7 +136,7 @@ def lines(s: State) = computed {
   val sel = s.sel.v
   Store.channels.v
   s.list.data.v.getOrElse(Nil).map { e =>
-    Line(e, Store.prefix(e.channel.kind) + Store.titleOf(e.channel), unreadOf(e), sel.exists(same(e.sel, _)), Store.channel(e.channel.id).fold("")(_.color))
+    Line(e, unreadOf(e), sel.exists(same(e.sel, _)), Store.channel(e.channel.id).fold("")(_.color))
   }
 }
 
@@ -198,7 +198,7 @@ def canManage(c: UUID): Boolean = Store.channel(c).exists(_.role.contains(Channe
           </div>
           <div class="body">
             <div class="t1">
-              <span v-if="l.color.nonEmpty" :class='"cdot cl-" + l.color'></span><span class="title">{{ l.title }}</span>
+              <span v-if="l.color.nonEmpty" :class='"cdot cl-" + l.color'></span><span class="title"><ChannelName :channel="l.e.channel" /></span>
               <span class="when" :title="Fmt.dateTime(l.e.at)">{{ when(l.e) }}</span>
             </div>
             <div v-if="l.e.head.nonEmpty" class="line">{{ l.e.head }}</div>

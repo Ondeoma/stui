@@ -34,9 +34,4 @@ object ImageFold {
     overrides := next
     Prefs.set("images.fold", next.asJson.noSpaces)
   }
-
-  private val Img = "<img\\s".r
-
-  /** 本文に埋め込んだ画像の数. */
-  def inline(html: String): Int = Img.findAllMatchIn(html).size
 }

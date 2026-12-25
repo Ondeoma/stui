@@ -145,7 +145,7 @@ def channelLabel(props: Props): String = Store.channel(props.channelId).map(c =>
       </div>
       <div class="bar">
         <button class="ghost tb aa" title="書式のツールバーを出す・隠す" @click="toggleTb(s)">Aa</button>
-        <EditorTools :editor="() => s.editor.v" attachTitle="ファイル・画像を添付（貼り付け・ドロップでも。画像は本文に埋め込みます）" />
+        <EditorTools :editor="() => s.editor.v" attachTitle="ファイル・画像を添付（貼り付け・ドロップでも。画像は本文に埋め込み、2 枚からは下に小さく並べます）" />
         <button v-if="meetings" class="ghost tb" :title='"Web 会議を始める（" + AppNames.nameOf("skaka") + "）"' @click="meeting(s, props)"><span class="ico ico-video"></span></button>
         <label v-if="isThread(props)" class="also" :title='channelLabel(props) + " にも送信"'><input type="checkbox" v-model="s.also"><span class="also-t">{{ channelLabel(props) }} にも送信</span></label>
         <span class="grow"></span>

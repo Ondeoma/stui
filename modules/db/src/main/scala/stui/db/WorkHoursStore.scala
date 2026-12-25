@@ -94,12 +94,12 @@ final class WorkHoursStore(xa: Transactor[IO]) extends TxStore(xa) {
 
   def uiPrefs(userId: UUID): IO[UiPrefsDto] = {
     val q =
-      sql"select enter_sends, badge_mode, tabs, todo_calendar, time_format, time_relative from app_user where id = $userId"
-        .query[(Boolean, String, Boolean, Boolean, String, Option[Boolean])]
+      sql"select enter_sends, badge_mode, tabs, todo_calendar, time_format, time_relative, tab_max from app_user where id = $userId"
+        .query[(Boolean, String, Boolean, Boolean, String, Option[Boolean], Option[Int])]
     tx(q.option).map(_.fold(UiPrefsDto(true))(UiPrefsDto.apply.tupled))
   }
 
-  /** 入れた項目だけ変える（badgeMode は BadgeMode.all、timeFormat は TimeFormat.all のどれか. 呼び出し側で確かめる）. */
+  /** 入れた項目だけ変える（badgeMode は BadgeMode.all、timeFormat は TimeFormat.all のどれか、tabMax は TabList.validMax. 呼び出し側で確かめる）. */
   def setUiPrefs(userId: UUID, p: UiPrefsReq): IO[Unit] =
     tx(
       sql"""update app_user set enter_sends = coalesce(${p.enterSends}, enter_sends),
@@ -107,7 +107,8 @@ final class WorkHoursStore(xa: Transactor[IO]) extends TxStore(xa) {
             tabs = coalesce(${p.tabs}, tabs),
             todo_calendar = coalesce(${p.todoCalendar}, todo_calendar),
             time_format = coalesce(${p.timeFormat}, time_format),
-            time_relative = coalesce(${p.timeRelative}, time_relative) where id = $userId""".update.run.void
+            time_relative = coalesce(${p.timeRelative}, time_relative),
+            tab_max = coalesce(${p.tabMax}, tab_max) where id = $userId""".update.run.void
     )
 
   /** 画面を見ている（seconds 秒後まで）・見ていない. */

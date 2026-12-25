@@ -89,6 +89,7 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
     Option[Long],
     Boolean,
     Option[String],
+    Option[String],
     Option[String]
   )
 
@@ -101,7 +102,7 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
       fr""",
            coalesce((select count(*) from notification n where n.user_id = $uid and n.channel_id = c.id and n.read_at is null
               and n.kind in ('mention', 'dm')), 0)::int,
-           cm.last_read_seq, c.voice, cm.nickname, cm.color
+           cm.last_read_seq, c.voice, cm.nickname, cm.color, cm.icon
          from channel c left join channel_member cm on cm.channel_id = c.id and cm.user_id = $uid"""
 
   private def toDtos(uid: UUID, rows: List[CRow]): ConnectionIO[List[ChannelDto]] = {
@@ -141,7 +142,8 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
           dm.getOrElse(r._1, Nil),
           r._19,
           r._20.getOrElse(""),
-          r._21.getOrElse("")
+          r._21.getOrElse(""),
+          r._22.getOrElse("")
         )
       }
     )
@@ -330,7 +332,8 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
       r.notifyLevel.filter(NotifyLevel.all.contains).map(v => fr"notify = $v"),
       r.hidden.map(v => fr"hidden = $v"),
       r.nickname.map(v => fr"nickname = ${v.trim}"),
-      r.color.map(v => fr"color = $v")
+      r.color.map(v => fr"color = $v"),
+      r.icon.map(v => fr"icon = $v")
     ).flatten
     if sets.isEmpty then memberC(channelId, userId).map(_.isDefined)
     else

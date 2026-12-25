@@ -56,7 +56,7 @@ def rowCls(r: ReminderDto): String = if (r.done) "rem done" else if (r.fired) "r
           <div><b>{{ Fmt.dateTime(r.remindAt) }}</b> <span v-if="r.fired && !r.done" class="badge">お知らせ済み</span></div>
           <div v-if="r.text.nonEmpty">{{ r.text }}</div>
           <div v-for="m in r.message.toList" class="ref muted small" @click="openRef(r)">
-            {{ Store.prefix(m.channel.kind) }}{{ Store.titleOf(m.channel) }}・{{ m.author.map(_.name).getOrElse("") }}: {{ m.text }}</div>
+            <ChannelName :channel="m.channel" />・{{ m.author.map(_.name).getOrElse("") }}: {{ m.text }}</div>
         </div>
         <button v-if="!r.done" class="small ghost" @click="snooze(s, r, 60)">1時間後</button>
         <button class="small ghost" @click="complete(s, r)">{{ if (r.done) "戻す" else "完了" }}</button>
@@ -68,7 +68,7 @@ def rowCls(r: ReminderDto): String = if (r.done) "rem done" else if (r.fired) "r
       <p v-if="s.scheduled.mapC(_.isEmpty)" class="muted">定期メッセージはありません。</p>
       <div v-for="x in s.scheduled" :key="x.id" class="rem">
         <div class="grow">
-          <div><b>{{ Fmt.schedule(x) }}</b> {{ Store.prefix(x.channel.kind) }}{{ Store.titleOf(x.channel) }}
+          <div><b>{{ Fmt.schedule(x) }}</b> <ChannelName :channel="x.channel" />
             <span v-if="!x.enabled" class="badge">停止中</span></div>
           <div class="rich muted" v-html="x.html" v-rich="x.html"></div>
           <div class="muted small">次回: {{ x.nextRun.map(Fmt.dateTime).getOrElse("—") }}{{ x.lastError.fold("")(e => "・前回の失敗: " + e) }}</div>

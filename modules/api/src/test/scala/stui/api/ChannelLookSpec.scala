@@ -1,6 +1,7 @@
 package stui.api
 
 import cats.effect.*
+import cats.syntax.all.*
 import io.circe.Json
 import io.circe.syntax.*
 import org.http4s.*
@@ -13,7 +14,7 @@ class ChannelLookSpec extends ApiDbSuite {
 
   private def env = new ApiTestEnv(xaFixture())
 
-  test("表示名と色は本人にだけ出て、元の名前は変わらない. 空で外れる. 正しくない値は断る") {
+  test("表示名・色・アイコンは本人にだけ出て、元の名前は変わらない. 空で外れる. 正しくない値は断る") {
     if dbCfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
     else {
       val e = env
@@ -34,11 +35,11 @@ class ChannelLookSpec extends ApiDbSuite {
         prefs = (body: Json) => call(PATCH, s"/api/channels/$ch/prefs", Some(body), cookie = Some(a))
         look = (c: String) =>
           call(GET, s"/api/channels/$ch", cookie = Some(c)).map(_._2.as[ChannelDto].toOption.get)
-            .map(x => (x.name, x.nickname, x.color))
-        set <- prefs(Json.obj("nickname" -> " 営業の部屋 ".asJson, "color" -> "red".asJson))
+            .map(x => (x.name, x.nickname, x.color, x.icon))
+        set <- prefs(Json.obj("nickname" -> " 営業の部屋 ".asJson, "color" -> "red".asJson, "icon" -> "🍣".asJson))
         _ = assertEquals(set._1, Status.Ok, set._2.noSpaces)
-        _ <- assertIO(look(a), (s"look-$tag", "営業の部屋", "red"))
-        _ <- assertIO(look(b), (s"look-$tag", "", ""))
+        _ <- assertIO(look(a), (s"look-$tag", "営業の部屋", "red", "🍣"))
+        _ <- assertIO(look(b), (s"look-$tag", "", "", ""))
         // 一覧にも出る. ほかの設定を変えても残る
         _ <- prefs(Json.obj("favorite" -> true.asJson))
         list <- call(GET, "/api/channels", cookie = Some(a))
@@ -49,9 +50,15 @@ class ChannelLookSpec extends ApiDbSuite {
         _ <- assertIO(prefs(Json.obj("nickname" -> ("あ" * 81).asJson)).map(_._1), Status.BadRequest)
         _ <- assertIO(prefs(Json.obj("nickname" -> "a\nb".asJson)).map(_._1), Status.BadRequest)
         _ <- assertIO(prefs(Json.obj("color" -> "red;x".asJson)).map(_._1), Status.BadRequest)
-        _ <- assertIO(look(a), (s"look-$tag", "営業の部屋", "red"))
-        _ <- prefs(Json.obj("nickname" -> "".asJson, "color" -> "".asJson))
-        _ <- assertIO(look(a), (s"look-$tag", "", ""))
+        _ <- assertIO(look(a), (s"look-$tag", "営業の部屋", "red", "🍣"))
+        // アイコンは絵文字 1 つか :名前: だけ
+        _ <- List("abc", "🍣🍣", ":Bad Name:", "<b>").traverse_(x =>
+          assertIO(prefs(Json.obj("icon" -> x.asJson)).map(_._1), Status.BadRequest)
+        )
+        _ <- assertIO(prefs(Json.obj("icon" -> ":my_logo:".asJson)).map(_._1), Status.Ok)
+        _ <- assertIO(look(a).map(_._4), ":my_logo:")
+        _ <- prefs(Json.obj("nickname" -> "".asJson, "color" -> "".asJson, "icon" -> "".asJson))
+        _ <- assertIO(look(a), (s"look-$tag", "", "", ""))
       } yield ()
     }
   }
@@ -81,6 +88,13 @@ class ChannelLookSpec extends ApiDbSuite {
         _ <- assertIO(relative(a), Some(false))
         _ <- assertIO(format(a), TimeFormat.DaySec)
         _ <- assertIO(relative(b), Some(true))
+        // タブの最大数: 範囲の外は断る
+        max =
+          (n: Int) => call(PUT, "/api/me/ui-prefs", Some(Json.obj("tabMax" -> n.asJson)), cookie = Some(a)).map(_._1)
+        _ <- assertIO(max(0), Status.BadRequest)
+        _ <- assertIO(max(TabList.MaxMax + 1), Status.BadRequest)
+        _ <- assertIO(max(TabList.MaxMax), Status.Ok)
+        _ <- assertIO(get(a).map(_.tabMax), Some(TabList.MaxMax))
       } yield ()
     }
   }

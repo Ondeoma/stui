@@ -11,23 +11,24 @@ def go(props: Props): Unit =
 def name(props: Props): String =
   props.m.props.hcursor.get[String]("username").toOption.orElse(props.m.author.map(_.name)).getOrElse("（削除されたユーザー）")
 
-def where(props: Props): String = Store.prefix(props.channel.kind) + Store.titleOf(props.channel) + (if (props.m.rootId.isDefined) "（スレッド）" else "")
 def html(props: Props): String = props.snippet.filter(_.nonEmpty).getOrElse(props.m.html)
 
 /** 本文に埋め込んだ画像の数（たたむ. 添付は名前だけ出す）. */
-def imageCount(props: Props): Int = ImageFold.inline(html(props))
+def imageCount(props: Props): Int = pics(props).count
+def pics(props: Props): MessageImages = MessageImages.of(html(props))
 def richCls(props: Props) = computed { if (ImageFold.folded(props.m.id.toString)) "rich imgs-folded" else "rich" }
 </script>
 
 <template>
   <div class="ri" @click="go(props)">
-    <div class="where muted small">{{ where(props) }} <span v-if="props.extra.nonEmpty">・{{ props.extra }}</span></div>
+    <div class="where muted small"><ChannelName :channel="props.channel" />{{ if (props.m.rootId.isDefined) "（スレッド）" else "" }} <span v-if="props.extra.nonEmpty">・{{ props.extra }}</span></div>
     <div class="row top">
       <Avatar :user="props.m.author.map(person)" :size="32" />
       <div class="grow body">
         <div><b>{{ name(props) }}</b> <span class="muted small" :title="Fmt.dateTime(props.m.createdAt)">{{ Fmt.at(props.m.createdAt) }}</span>
           <ImageFoldButton :messageId="props.m.id" :count="imageCount(props)" /></div>
-        <div :class="richCls(props)" v-html="html(props)" v-rich="html(props)"></div>
+        <div :class="richCls(props)" v-html="pics(props).text" v-rich="pics(props).text"></div>
+        <ImageThumbs :messageId="props.m.id" :html="pics(props).thumbs" />
         <div v-if="props.m.attachments.nonEmpty" class="muted small">📎 {{ props.m.attachments.map(_.fileName).mkString("、") }}</div>
       </div>
     </div>

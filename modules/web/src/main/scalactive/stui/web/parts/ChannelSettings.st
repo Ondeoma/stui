@@ -141,7 +141,7 @@ def baseUrl: String = org.scalajs.dom.window.location.origin
 
 <template>
   <Modal :onClose="props.onClose" :wide="true">
-    <h2>{{ Store.prefix(props.channel.kind) }}{{ Store.title(props.channel) }}</h2>
+    <h2><ChannelName :channel="Store.brief(props.channel)" /></h2>
     <nav class="tabs">
       <button v-if="!isDm(props)" :class='tabCls(s, "general")' @click='tab(s, props, "general")'>概要</button>
       <button :class='tabCls(s, "notify")' @click='tab(s, props, "notify")'>通知</button>

@@ -37,6 +37,9 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case BadgeModeInvalid extends ErrorCode("STUI-1035", 400, "未読の数え方の指定が正しくありません")
   case TimeFormatInvalid extends ErrorCode("STUI-1036", 400, "投稿日時の形式の指定が正しくありません")
   case StatusInvalid extends ErrorCode("STUI-1037", 400, "ステータスの指定が正しくありません")
+  case TabMaxInvalid extends ErrorCode("STUI-1038", 400, "タブの最大数の指定が正しくありません")
+  case NotifySoundInvalid extends ErrorCode("STUI-1039", 400, "音声のファイル（MP3・WAV・OGG・M4A）を選んでください")
+  case NotifySoundNotFound extends ErrorCode("STUI-1040", 404, "通知音は登録されていません")
   case OAuthScopeDenied extends ErrorCode("STUI-1034", 403, "連携サービスのトークンでは使えない操作です")
   case ChannelNameTaken extends ErrorCode("STUI-2001", 409, "同じ名前のチャンネルがすでにあります")
   case ChannelNotFound extends ErrorCode("STUI-2002", 404, "チャンネルが見つかりません")
@@ -62,6 +65,7 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case ChannelKindChangeInvalid extends ErrorCode("STUI-2026", 400, "公開チャンネルを非公開にすることだけができます")
   case ChannelNicknameInvalid extends ErrorCode("STUI-2027", 400, "チャンネルの表示名が正しくありません")
   case ChannelColorInvalid extends ErrorCode("STUI-2028", 400, "カラーラベルの指定が正しくありません")
+  case ChannelIconInvalid extends ErrorCode("STUI-2029", 400, "アイコンは絵文字 1 つか、カスタム絵文字を選んでください")
   case MessageNotFound extends ErrorCode("STUI-3001", 404, "メッセージが見つかりません")
   case MessageTooLong extends ErrorCode("STUI-3002", 400, "メッセージが長すぎます")
   case MessageBodyFormatInvalid

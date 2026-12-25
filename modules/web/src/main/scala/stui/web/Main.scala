@@ -22,6 +22,8 @@ object Main {
     Observe.start()
     // タブ機能（使う人だけ）: 通知・リンクから開いたら新しいタブで開く
     Tabs.install()
+    // 通知音（使う端末だけ）
+    Chime.install()
     Pwa.register()
     App()(using dom.document.body, AddMethod.appendS(IdSelector("app"))).init()
   }
