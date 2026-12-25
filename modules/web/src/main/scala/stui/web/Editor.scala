@@ -3,6 +3,7 @@ package stui.web
 import io.circe.Json
 import io.circe.parser.parse
 import org.scalajs.dom
+import sbirds.web.TextColors
 import stui.shared.*
 
 import java.util.UUID
@@ -47,19 +48,6 @@ object Editor {
   def toJs(j: Json): js.Any = js.JSON.parse(j.noSpaces)
 
   def fromJs(a: js.Any): Json = parse(js.JSON.stringify(a)).getOrElse(Json.Null)
-
-  /** セルの背景色（色名を data-bg に保存し、実際の色は CSS で決める. ダークモード対応）. */
-  val cellColors: List[(String, String)] = List(
-    "gray" -> "グレー",
-    "brown" -> "ブラウン",
-    "orange" -> "オレンジ",
-    "yellow" -> "イエロー",
-    "green" -> "グリーン",
-    "blue" -> "ブルー",
-    "purple" -> "パープル",
-    "pink" -> "ピンク",
-    "red" -> "レッド"
-  )
 
   private type Steps = js.Array[js.Array[js.Any]]
 
@@ -204,7 +192,7 @@ object Editor {
         val cur = str(ed.attrs("tableCell").backgroundColor).orElse(str(ed.attrs("tableHeader").backgroundColor))
         def color(id: js.Any): Unit = run("setCellAttribute", "backgroundColor", id)
         (List(label("セルの色"), btn("<span class=\"sk-swatch none\"></span>", "なし", cur.isEmpty)(color(null))) ++
-          cellColors.map((id, name) =>
+          TextColors.colors.map((id, name) =>
             btn(s"""<span class="sk-swatch" data-bg="$id"></span>""", name, cur.contains(id))(color(id))
           ) ++
           List(
@@ -329,7 +317,7 @@ object Editor {
       content = content.map(toJs).getOrElse(null),
       placeholder = placeholder,
       languages = Languages.sorted,
-      cellColors = cellColors.map(_._1).toJSArray,
+      cellColors = TextColors.colors.map(_._1).toJSArray,
       mentions = mentions,
       channels = channels,
       slashItems = slashFn,
@@ -374,12 +362,17 @@ object Editor {
         toolbarEl.appendChild(b)
         Some(b -> t.active)
     }
+    // 文字の色は、太字などのまとまりの最後に置く
+    val color = new TextColors.Button(() => TextColors.of(ed.attrs(TextColors.Mark)), c => ed.run(TextColors.steps(c)))
+    toolbarEl.insertBefore(color.el, toolbarEl.querySelector(".sk-sep"))
     val hint = this.el[dom.HTMLElement]("span", "sk-tb-hint")
     hint.textContent = "「/」でメニュー"
     toolbarEl.appendChild(hint)
     val renderCtx = contextBar(ed, ctxBar)
-    def refresh(): Unit =
+    def refresh(): Unit = {
       buttons.foreach((b, active) => b.classList.toggle("active", active.exists((t, a) => ed.isActive(t, a))))
+      color.refresh()
+    }
     ed.onUpdate(() => { refresh(); renderCtx() })
     renderCtx()
     new EditorHandle(ed, el, fileInput, tray)
