@@ -47,4 +47,34 @@ class AvatarSyncSpec extends sbirds.testkit.DbSuite("stui") {
       _ = assertEquals(d, Some("https://idp.example/c.png"))
     } yield ()).guarantee(IO(IdpAvatar.set(false)))
   }
+
+  withDb("連携を ON にしても、IdP のアイコンの URL がまだ無い人は登録したアイコンのまま. 変更の知らせが来たら IdP のアイコンになる") { xa =>
+    val users = new UserStore(xa)
+    val sub = s"test:${UUID.randomUUID()}"
+    def picture(p: String) = users.updateFromIdp(sub, None, None, false, Some(p))
+    (for {
+      u <- users.upsert(sub, "まだ", None, None)
+      url = users.find(u.id).map(_.flatMap(_.avatarUrl))
+      own = s"/api/users/${u.id}/avatar?v=1"
+      _ <- users.setAvatar(u.id, Some("avatars/k1"), Some(own))
+      // 連携していないあいだは、知らせが来ても登録したアイコンのまま
+      _ <- users.updateFromIdp(sub, Some("新しい名前"), None, false, None)
+      _ <- url.map(assertEquals(_, Some(own)))
+      _ <- IO(IdpAvatar.set(true))
+      _ <- users.applyAvatarSync(true)
+      _ <- url.map(assertEquals(_, Some(own)))
+      // 画面から上げ直した直後（まだ URL が無い）も消えず、sruru からの知らせで入る
+      _ <- users.bustIdpAvatar(u.id, java.time.Instant.ofEpochSecond(42))
+      _ <- url.map(assertEquals(_, Some(own)))
+      // picture の無いログインでも消えない
+      _ <- users.upsert(sub, "まだ", None, None)
+      _ <- url.map(assertEquals(_, Some(own)))
+      _ <- picture("https://idp.example/a.png?v=1")
+      _ <- url.map(assertEquals(_, Some("https://idp.example/a.png?v=1")))
+      _ <- IO(IdpAvatar.set(false))
+      _ <- users.applyAvatarSync(false)
+      _ <- picture("https://idp.example/a.png?v=2")
+      _ <- url.map(x => assert(x.exists(_.startsWith(s"/api/users/${u.id}/avatar")), x))
+    } yield ()).guarantee(IO(IdpAvatar.set(false)))
+  }
 }

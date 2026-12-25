@@ -187,4 +187,42 @@ class IdpRevokeSpec extends ApiDbSuite {
       } yield ()
     }
   }
+
+  test("/auth/user-events: 名前・メールアドレス・画像の変更を、ログインを待たずに合わせる. 無い値は今のまま") {
+    if dbCfg.isEmpty then skip
+    else {
+      val e = new ApiTestEnv(xaFixture())
+      val tag = UUID.randomUUID().toString.take(8)
+      for {
+        oidc <- FakeIdp.oidc
+        app = UserEventRoutes(oidc, new IdpUserEvents(e.users)).orNotFound
+        p <- person(e, tag)
+        (_, uid, _, _, sub) = p
+        send = (sub: String, claims: Json) =>
+          app.run(FakeIdp.post(FakeIdp.updated(sub, claims))).map(r => assertEquals(r.status, Status.NoContent))
+        now = e.users.find(uid).map(_.map(u => (u.name, u.email, u.avatarUrl)))
+        verified = sql"select email_verified from app_user where id = $uid".query[Boolean].unique.transact(xaFixture())
+        _ <- send(
+          sub,
+          Json.obj(
+            "name" -> s"改名-$tag".asJson,
+            "email" -> s"$tag@example.com".asJson,
+            "email_verified" -> true.asJson,
+            "picture" -> "https://idp.example.com/avatars/1".asJson,
+            "updated_at" -> 1700000000L.asJson
+          )
+        )
+        // 画像の URL は変わらないので、変わった時刻を版に付ける
+        want = Some((s"改名-$tag", Some(s"$tag@example.com"), Some("https://idp.example.com/avatars/1?v=1700000000")))
+        _ <- now.map(assertEquals(_, want))
+        _ <- verified.map(assertEquals(_, true))
+        _ <- send(sub, Json.obj())
+        _ <- now.map(assertEquals(_, want))
+        // 知らない人は作らない
+        ghost = s"nobody-$tag"
+        _ <- send(ghost, Json.obj("name" -> "だれか".asJson))
+        n <- sql"select count(*) from app_user where sub = $ghost".query[Long].unique.transact(xaFixture())
+      } yield assertEquals(n, 0L)
+    }
+  }
 }

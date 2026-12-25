@@ -95,6 +95,13 @@ def unread(s: State, props: Props): Unit = {
 def canQuote(props: Props): Boolean = props.canPost && props.onQuote.isDefined
 def quote(s: State, props: Props): Unit = { s.menu := false; props.onQuote.foreach(_(props.m)) }
 
+/** 本文の中の引用を押したら、元のメッセージへ飛ぶ（文字を選んでいるとき・リンクを押したときは飛ばない）. */
+def openInline(props: Props, e: dom.Event): Unit = {
+  val el = e.target.asInstanceOf[dom.Element]
+  if (dom.window.getSelection().isCollapsed && el.closest("a") == null)
+    for { b <- Option(el.closest("blockquote[data-quote]")); q <- props.m.quotes.getOrElse(Nil).find(_.id.toString == b.getAttribute("data-quote")) } props.onOpenQuote(q)
+}
+
 def remove(s: State, props: Props): Unit = {
   s.menu := false
   Dialog.confirm("このメッセージを削除しますか？", "削除する") {
@@ -178,7 +185,7 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
           <QuoteBox v-for="q in props.m.quote.toList" :key="q.id.toString" :q="q" :onOpen="Some(props.onOpenQuote)" />
           <div v-if="props.compact && !props.editing && imageCount(props) > 0" class="cfold"><ImageFoldButton :messageId="props.m.id" :count="imageCount(props)" /></div>
           <div v-if="!props.editing" :class="richCls(props)">
-            <div v-html="pics(props).text" v-rich="pics(props).text"></div>
+            <div v-html="pics(props).text" v-rich="pics(props).text" @click="openInline(props, event)"></div>
             <span v-if="edited(props)" class="muted small edited">（編集済み）</span>
           </div>
           <div v-if="props.editing" class="edit">

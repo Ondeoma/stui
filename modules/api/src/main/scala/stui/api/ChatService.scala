@@ -84,7 +84,7 @@ final class ChatService(channels: ChannelStore,
   /** チャンネルへの投稿の本体（権限の確認は済ませておくこと）。ボットの投稿もここを通す。 */
   def publish(c: ChannelRow,
               author: Author,
-              doc: Json,
+              doc0: Json,
               rootId: Option[UUID],
               alsoChannel: Boolean,
               props: Json,
@@ -92,15 +92,16 @@ final class ChatService(channels: ChannelStore,
               attachmentIds: List[UUID] = Nil,
               quoteId: Option[UUID] = None,
               quoteText: Option[String] = None): Res[MessageDto] = {
-    val text = RichText.toPlain(doc)
-    if RichText.isBlank(doc) && attachmentIds.isEmpty then IO.pure(Left(AppError(ErrorCode.MessageTextRequired)))
+    if RichText.isBlank(doc0) && attachmentIds.isEmpty then IO.pure(Left(AppError(ErrorCode.MessageTextRequired)))
     else if attachmentIds.size > 20 then IO.pure(Left(AppError(ErrorCode.MessageTooManyAttachments)))
-    else if text.length > MaxText then IO.pure(Left(AppError(ErrorCode.MessageTooLong, s"メッセージが長すぎます（${MaxText}文字まで）")))
+    else if RichText.toPlain(doc0).length > MaxText then
+      IO.pure(Left(AppError(ErrorCode.MessageTooLong, s"メッセージが長すぎます（${MaxText}文字まで）")))
     else
       (
         rootId.traverse(messages.find).map(_.flatten),
-        quoteId.traverse(messages.find).map(_.flatten)
-      ).flatMapN { (root, quote) =>
+        quoteId.traverse(messages.find).map(_.flatten),
+        linkQuotes(c.id, doc0)
+      ).flatMapN { (root, quote, doc) =>
         if rootId.isDefined && !root.exists(m => m.channelId == c.id && m.deletedAt.isEmpty) then
           IO.pure(Left(AppError(ErrorCode.ReplyTargetNotFound)))
         else if quoteId.isDefined &&
@@ -108,6 +109,7 @@ final class ChatService(channels: ChannelStore,
         then IO.pure(Left(AppError(ErrorCode.QuoteTargetNotFound)))
         else {
           // 返信への返信は、そのスレッドの返信にする
+          val text = RichText.ownText(doc)
           val realRoot = root.map(m => m.rootId.getOrElse(m.id))
           for {
             m <- messages.insert(NewMessage(
@@ -122,7 +124,9 @@ final class ChatService(channels: ChannelStore,
               props,
               attachmentIds,
               quoteId,
-              quote.flatMap(q => quoteText.flatMap(QuoteText.clean).filter(QuoteText.within(q.bodyText, _)))
+              quote.flatMap(q =>
+                quoteText.flatMap(QuoteText.clean).filter(QuoteText.within(RichText.toPlain(q.body), _))
+              )
             ))
             v <- messages.view(m.id, author.user.id).map(_.get)
             _ <- sbirds.observe.Telemetry.span("chat.fanout")(fanout(c, author, m, doc, text)).handleErrorWith(e =>
@@ -132,6 +136,10 @@ final class ChatService(channels: ChannelStore,
         }
       }
   }
+
+  /** 本文の中の引用を、引用できるメッセージの本文と照らし合わせる。 */
+  private def linkQuotes(channelId: UUID, doc: Json): IO[Json] =
+    messages.quotable(channelId, RichText.quoteIds(doc)).map(RichText.linkQuotes(doc, _))
 
   /** 参加・退出などの知らせ（system）。 */
   def system(c: ChannelRow, actor: User, text: String, props: Json = Json.obj()): IO[Unit] =
@@ -279,10 +287,13 @@ final class ChatService(channels: ChannelStore,
           case Right(doc) if RichText.isBlank(doc) =>
             IO.pure(Left(AppError(ErrorCode.MessageTextRequired, "メッセージを入力してください（消すときは削除してください）")))
           case Right(doc) =>
-            val text = RichText.toPlain(doc)
-            messages.edit(id, doc, text, s.user.id) *>
-              webhook(ctx.channel, EventKind.MessageUpdated, Some(m.copy(bodyText = text)), Some(s.user), None) *>
-              messages.view(id, s.user.id).map(v => Right(v.get))
+            for {
+              linked <- linkQuotes(m.channelId, doc)
+              text = RichText.ownText(linked)
+              _ <- messages.edit(id, linked, text, s.user.id)
+              _ <- webhook(ctx.channel, EventKind.MessageUpdated, Some(m.copy(bodyText = text)), Some(s.user), None)
+              v <- messages.view(id, s.user.id)
+            } yield Right(v.get)
         }
     }
 

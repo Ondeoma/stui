@@ -26,10 +26,13 @@ private trait ChatEditorJs extends EditorJs {
 
   /** 本文の画像が min 枚以上あれば、本文から抜いて返す（足りなければ空）. */
   def takeImages(min: Int): js.Array[js.Any] = js.native
+
+  /** ほかのメッセージの一部（lines は行ごとの文字）を引用の枠にして、カーソルの位置に入れる. カーソルは枠の下に置く. */
+  def insertQuote(id: String, name: String, lines: js.Array[String]): Unit = js.native
 }
 
 /** 画面から使うエディタの操作. 下に並べた画像（tray）も中身に含める. */
-final class EditorHandle private[web] (ed: EditorJs,
+final class EditorHandle private[web] (ed: ChatEditorJs,
                                        el: dom.Element,
                                        fileInput: dom.HTMLInputElement,
                                        tray: ImageTray) {
@@ -39,6 +42,8 @@ final class EditorHandle private[web] (ed: EditorJs,
   def clear(): Unit = { tray.clear(); ed.clear() }
   def focus(): Unit = ed.focus()
   def insertText(t: String): Unit = ed.insertText(t)
+  def insertQuote(q: QuoteDto): Unit =
+    ed.insertQuote(q.id.toString, q.name, q.excerpt.getOrElse(q.text).linesIterator.toSeq.toJSArray)
   def pickFile(): Unit = fileInput.click()
   def destroy(): Unit = { ed.destroy(); el.innerHTML = ""; el.classList.remove("sk-editor") }
 }

@@ -10,7 +10,8 @@ import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.util.{Failure, Success}
 
 // メッセージの入力欄（WYSIWYG）. Enter で送信・Shift+Enter で改行（個人設定で逆にできる. Keys.enterSends）. 添付・絵文字・会議・送信の予約.
-// quote は引用するメッセージ（親の画面が入れる. 送ると空にする. 下書きには残さない）.
+// quote は引用するメッセージ（親の画面が入れる）. 一部だけの引用（excerpt）は、入力欄のカーソルの位置に枠で入れる（いくつでも. 下書きに残る）.
+// 全体の引用は入力欄の上に 1 つだけ出す（送ると空にする. 下書きには残さない）.
 // 入力中の内容は少し間を置いてサーバーに下書きとして保存する（チャンネル＋スレッドごと. 送ると消える）.
 case class Props(channelId: UUID, rootId: Option[UUID] = None, placeholder: String = "", onSent: MessageDto => Unit = _ => (),
                  onEditLast: () => Unit = () => (), quote: RV[Option[QuoteDto]] = RV(None))
@@ -32,8 +33,17 @@ def mounted(s: State, props: Props): Unit = {
   // 下書きを読んでから入力欄を出す（読めなくても空の入力欄は出す）
   Api.draft(props.channelId, props.rootId).onComplete(r => s.draft := Some(r.toOption.flatten.map(_.body)))
   // 引用を選んだら、すぐ書けるようにする
-  watch(props.quote, false)((_, q) => if (q.isDefined) s.editor.v.foreach(_.focus()))
+  watch(props.quote, false)((_, q) => if (q.exists(_.excerpt.isEmpty)) s.editor.v.foreach(_.focus()) else if (q.isDefined) dom.window.setTimeout(() => insertPart(s, props), 0))
 }
+
+/** 一部だけの引用を、入力欄に入れる（入力欄の用意ができていなければ、できてから）. */
+def insertPart(s: State, props: Props): Unit =
+  for { ed <- s.editor.v; q <- props.quote.v if q.excerpt.isDefined } { props.quote := None; ed.insertQuote(q) }
+
+def ready(s: State, props: Props, h: EditorHandle): Unit = { s.editor := Some(h); insertPart(s, props) }
+
+/** 入力欄の上に出す、全体の引用. */
+def whole(props: Props) = props.quote.mapC(_.filter(_.excerpt.isEmpty).toList)
 
 def unmounted(s: State, props: Props): Unit = flush(s, props)
 
@@ -75,7 +85,7 @@ def send(s: State, props: Props): Unit = s.editor.v.foreach { ed =>
     s.pending := None
     val body = Editor.fromJs(ed.getJSON())
     Toasts.report(s.act.run(Api.postMessage(props.channelId,
-      PostMessageReq(body, props.rootId, Option.when(s.also.v)(true), Option.when(s.files.v.nonEmpty)(s.files.v.map(_.id)), props.quote.v.map(_.id), props.quote.v.flatMap(_.excerpt))))) { m =>
+      PostMessageReq(body, props.rootId, Option.when(s.also.v)(true), Option.when(s.files.v.nonEmpty)(s.files.v.map(_.id)), props.quote.v.map(_.id))))) { m =>
       reset(s)
       props.quote := None
       Presence.sent(props.channelId, props.rootId)
@@ -134,10 +144,10 @@ def channelLabel(props: Props): String = Store.channel(props.channelId).map(c =>
   <div class="composer">
     <div class="typing" aria-live="polite">{{ typingNow(props) }}</div>
     <div v-for="d in s.draft.mapC(_.toList)" :class="boxClass(s)">
-      <div v-for="q in props.quote.mapC(_.toList)" :key="q.id.toString + q.excerpt" class="quoting"><QuoteBox :q="q" :onClear="Some(() => props.quote := None)" /></div>
+      <div v-for="q in whole(props)" :key="q.id.toString" class="quoting"><QuoteBox :q="q" :onClear="Some(() => props.quote := None)" /></div>
       <RichEditor :placeholder="props.placeholder" :content="d" :channelId="Some(props.channelId)" :rootId="props.rootId" :enterSubmit="true"
         :upload="Some(upload(s, props))" :onArrowUp="Some(props.onEditLast)"
-        :onReady="h => s.editor := Some(h)" :onSubmit="_ => send(s, props)" :onChange="j => changed(s, props, j)" />
+        :onReady="h => ready(s, props, h)" :onSubmit="_ => send(s, props)" :onChange="j => changed(s, props, j)" />
       <div v-if="showFiles(s)" class="files">
         <span v-for="f in s.files" :key="f.id" class="chip">📎 {{ f.fileName }} <span class="muted">{{ Fmt.bytes(f.size) }}</span>
           <button class="x" title="外す" @click="removeFile(s, f.id)">×</button></span>

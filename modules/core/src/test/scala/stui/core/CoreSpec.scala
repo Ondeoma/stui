@@ -196,4 +196,30 @@ class CoreSpec extends munit.FunSuite {
     val ng = List("", "a", "1", "🙇a", "👍👍", "🇯🇵🇺🇸", "<b>", "🙇 ", "‍🙇", ":a:", "ok")
     ng.foreach(e => assert(!Reactions.valid(e), e))
   }
+
+  test("本文の中の引用: 自分の文字（検索・通知）には含めず、AI には誰の言葉か分かるように書く") {
+    val id = java.util.UUID.randomUUID()
+    def para(t: String) = RichText.fromPlain(t).hcursor.downField("content").downArray.focus.get
+    val doc = Json.obj(
+      "type" -> Json.fromString("doc"),
+      "content" -> Json.arr(
+        Json.obj(
+          "type" -> Json.fromString("blockquote"),
+          "attrs" -> Json.obj("quote" -> Json.fromString(id.toString), "name" -> Json.fromString("<山田>")),
+          "content" -> Json.arr(para("元の言葉"))
+        ),
+        para("返事")
+      )
+    )
+    assertEquals(RichText.ownText(doc), "返事")
+    assertEquals(RichText.markedText(doc), s"[引用: <山田>「元の言葉」（id=$id）]\n返事")
+    assert(RichText.toHtml(doc).contains("data-name=\"&lt;山田&gt;\""), RichText.toHtml(doc))
+    // 引用だけなら、その文字を使う
+    val only = RichText.linkQuotes(
+      doc.mapObject(_.add("content", Json.arr(doc.hcursor.downField("content").downArray.focus.get))),
+      Map(id -> "元の言葉です")
+    )
+    assertEquals(RichText.ownText(only), "元の言葉")
+    assertEquals(RichText.quoteIds(only), Set(id))
+  }
 }

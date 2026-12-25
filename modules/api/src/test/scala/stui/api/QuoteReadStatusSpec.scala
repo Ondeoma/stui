@@ -99,6 +99,57 @@ class QuoteReadStatusSpec extends ApiDbSuite {
     } yield ())
   }
 
+  test("本文の中の引用: いくつでも入れられ、押せる元が付く. 元に無い文字・よそのチャンネルはふつうの引用になる. 元を消すと中身を出さない") {
+    def para(t: String) =
+      Json.obj(
+        "type" -> "paragraph".asJson,
+        "content" -> Json.arr(Json.obj("type" -> "text".asJson, "text" -> t.asJson))
+      )
+    val blank = Json.obj("type" -> "paragraph".asJson)
+    def quote(id: String, t: String) = Json.obj(
+      "type" -> "blockquote".asJson,
+      "attrs" -> Json.obj("quote" -> id.asJson, "name" -> "なりすまし".asJson),
+      "content" -> Json.arr(para(t))
+    )
+    def doc(ns: Json*) = Json.obj("type" -> "doc".asJson, "content" -> Json.arr(ns*))
+    def html(j: Json) = str(j, "html")
+    def quotes(j: Json) = j.hcursor.get[Option[List[QuoteDto]]]("quotes").toOption.flatten.getOrElse(Nil)
+    withDb(for {
+      r <- room("inline")
+      other <- room("inline-other")
+      m <- r.post(r.a, "一つ目の質問です\n\n二つ目の質問です")
+      o <- other.post(other.a, "よその発言")
+      id = str(m._2, "id")
+      send = (body: Json) => r.as(r.b, POST, s"/api/channels/${r.id}/messages", Some(Json.obj("body" -> body)))
+      q <- send(doc(quote(id, "一つ目"), blank, para("はい"), quote(id, "二つ目の質問"), para("いいえ"), quote(id, "三つ目"), blank))
+      _ = assert(q._1.isSuccess, q._2.noSpaces)
+      h = html(q._2)
+      _ = assertEquals("data-quote=".r.findAllIn(h).size, 2, h)
+      _ = assert(h.contains("<blockquote><p>三つ目</p></blockquote>"), h)
+      _ = assert(h.contains("data-name=\"書く人") && !h.contains("なりすまし") && !h.contains("<p></p>"), h)
+      _ = assertEquals(quotes(q._2).map(_.id.toString), List(id))
+      // よそのチャンネルのメッセージにはつながない
+      x <- send(doc(quote(str(o._2, "id"), "よその発言")))
+      _ = assert(!html(x._2).contains("data-quote") && quotes(x._2).isEmpty, html(x._2))
+      // 編集でも同じ
+      e <- r.as(
+        r.b,
+        PUT,
+        s"/api/messages/${str(q._2, "id")}",
+        Some(Json.obj("body" -> doc(quote(id, "一つ目"), quote(id, "書き換えた"), para("直した"))))
+      )
+      _ = assertEquals("data-quote=".r.findAllIn(html(e._2)).size, 1, html(e._2))
+      // 元を直して無くなったら元の頭を、消したら何も出さない
+      _ <- r.as(r.a, PUT, s"/api/messages/$id", Some(Json.obj("body" -> "書き直し".asJson)))
+      g <- r.as(r.b, GET, s"/api/messages/${str(q._2, "id")}")
+      _ = assert(html(g._2).contains("<p>書き直し</p>") && !html(g._2).contains("一つ目"), html(g._2))
+      _ <- r.as(r.a, DELETE, s"/api/messages/$id")
+      d <- r.as(r.b, GET, s"/api/messages/${str(q._2, "id")}")
+      _ = assert(html(d._2).contains("削除されました") && !d._2.noSpaces.contains("一つ目"), d._2.noSpaces)
+      _ = assert(quotes(d._2).isEmpty)
+    } yield ())
+  }
+
   test("既読: 読むと進み、未読に戻しても戻らない. スレッドはフォローしていない人の分も残る. 参加していない人は見られない") {
     withDb(for {
       r <- room("reads")

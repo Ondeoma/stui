@@ -3,7 +3,12 @@ package stui.core
 import io.circe.Json
 import sbirds.shared.{Html, MarkdownParse, RichDoc}
 
+import stui.shared.QuoteText
+
 import java.util.UUID
+
+/** 引用した元のメッセージ。name は書き手の表示名、head は本文の頭、whole は本文の平文。 */
+final case class QuoteSource(name: String, head: String, whole: String)
 
 /** 本文（Tiptap の JSON 文書）の変換（sbirds-lib の RichDoc に、チャンネルへのリンクと Slack の書き方を足したもの）。 */
 object RichText extends RichDoc {
@@ -34,6 +39,77 @@ object RichText extends RichDoc {
         nodes(n.hcursor).flatMap(go)
     go(doc).toSet
   }
+
+  // ------------------------------------------------------------------ 本文の中の引用（ほかのメッセージの一部）
+
+  /** 引用の枠が指すメッセージ（attrs の quote）。ふつうの引用なら None。 */
+  private def quoteOf(n: Json): Option[UUID] =
+    if tpe(n) == "blockquote" then attr(n, "quote").as[String].toOption.flatMap(uuidOpt) else None
+
+  override protected def blockquoteAttrs(n: Json): String =
+    quoteOf(n).fold("") { id =>
+      s""" data-quote="$id" data-name="${Html.escape(attr(n, "name").as[String].getOrElse(""))}""""
+    }
+
+  /** 本文の中で引用しているメッセージの ID。 */
+  def quoteIds(doc: Json): Set[UUID] =
+    quoteOf(doc).toSet ++ nodes(doc.hcursor).flatMap(quoteIds)
+
+  /** メッセージにつながった引用の枠を f で置き換える（None なら取り除く）。 */
+  private def mapQuotes(n: Json)(f: (UUID, Json) => Option[Json]): Json =
+    if quoteIds(n).isEmpty then n
+    else
+      n.mapObject(_.add(
+        "content",
+        Json.fromValues(nodes(n.hcursor).flatMap(c => quoteOf(c).fold(Option(mapQuotes(c)(f)))(f(_, c))))
+      ))
+
+  private def quoteNode(attrs: Option[Json], content: List[Json]): Json =
+    Json.fromFields(List("type" -> Json.fromString("blockquote")) ++ attrs.map("attrs" -> _) :+
+      ("content" -> Json.fromValues(content)))
+
+  /**
+   * 保存する前に、引用の枠を確かめる。元のメッセージ（sources は ID → 本文の平文）に無い文字なら、つながりを外してふつうの引用にする
+   * （言っていないことを、その人の発言に見せない）。引用の前後の空の段落（書くために入力欄に入れたもの）は取り除く。
+   */
+  def linkQuotes(doc: Json, sources: Map[UUID, String]): Json =
+    if quoteIds(doc).isEmpty then doc
+    else {
+      val linked = (n: Json) => quoteOf(n).isDefined
+      val blank = (n: Json) => tpe(n) == "paragraph" && nodes(n.hcursor).isEmpty
+      val top = nodes(doc.hcursor).toVector
+      val kept = top.zipWithIndex.collect {
+        case (n, i) if !(blank(n) && (top.lift(i - 1).exists(linked) || top.lift(i + 1).exists(linked))) => n
+      }
+      mapQuotes(doc.mapObject(_.add("content", Json.fromValues(kept)))) { (id, n) =>
+        val ok = sources.get(id).exists(QuoteText.within(_, toPlain(n)))
+        Some(quoteNode(Option.when(ok)(Json.obj("quote" -> Json.fromString(id.toString))), nodes(n.hcursor)))
+      }
+    }
+
+  /** 見せるときに、引用の枠に今の書き手の名前を付ける。元が消えていれば中身を出さず、直されて選んだところが無くなっていれば元の頭を出す。 */
+  def showQuotes(doc: Json)(source: UUID => Option[QuoteSource]): Json =
+    mapQuotes(doc) { (id, n) =>
+      def text(s: String) = nodes(fromPlain(s).hcursor)
+      Some(source(id).fold(quoteNode(None, text("（引用したメッセージは削除されました）"))) { q =>
+        val same = QuoteText.within(q.whole, toPlain(n))
+        quoteNode(
+          Some(Json.obj("quote" -> Json.fromString(id.toString), "name" -> Json.fromString(q.name))),
+          if same then nodes(n.hcursor) else text(q.head)
+        )
+      })
+    }
+
+  /** 書いた人自身の文字（検索・通知・一覧の見本に使う。ほかのメッセージの引用は除く）。引用しか無ければ、その文字。 */
+  def ownText(doc: Json): String =
+    List(toPlain(mapQuotes(doc)((_, _) => None)), toPlain(doc)).find(_.nonEmpty).getOrElse("")
+
+  /** 引用を「引用: 名前「…」」と書いた平文（AI が読むとき、書いた人の言葉と区別できるように）。showQuotes を通したものを渡す。 */
+  def markedText(doc: Json): String =
+    toPlain(mapQuotes(doc) { (id, n) =>
+      val name = attr(n, "name").as[String].getOrElse("")
+      Some(fromPlain(s"[引用: $name「${toPlain(n).replaceAll("\\s+", " ")}」（id=$id）]"))
+    })
 
   /** Markdown として読む長さの上限（Webhook・連携サービスから大きすぎる本文が来ても、処理に時間をかけない）。 */
   val MaxMarkdown = 100000

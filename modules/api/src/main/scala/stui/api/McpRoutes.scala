@@ -88,7 +88,7 @@ final class McpRoutes(api: HttpRoutes[IO],
     }
 
   private def plain(m: Json): String =
-    RichText.toPlain(m.hcursor.downField("body").focus.getOrElse(Json.Null)).replace("\n", " ").take(1000)
+    RichText.markedText(m.hcursor.downField("body").focus.getOrElse(Json.Null)).replace("\n", " ").take(1000)
 
   /** メッセージ1件を1行に（[日時] 名前: 本文（id・返信数））。 */
   private def line(m: Json): String = {

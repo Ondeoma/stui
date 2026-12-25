@@ -372,11 +372,13 @@ final case class MessageDto(id: UUID,
                             recentReplies: List[ReplyPreview] = Nil,
                             unreadReplies: Int = 0,
                             followingThread: Boolean = false,
-                            quote: Option[QuoteDto] = None) derives Encoder.AsObject, Decoder
+                            quote: Option[QuoteDto] = None,
+                            quotes: Option[List[QuoteDto]] = None) derives Encoder.AsObject, Decoder
 
 /**
  * スレッドの直近の返信（スレッドの画面のカードに出す. 古い順）. text は本文の文字だけの頭.
  * unread は、見ている人がまだ読んでいない返信か（フォローしているスレッドだけ. 自分の返信は既読）.
+ * MessageDto.quotes は、本文の中に入れた引用の元（body の blockquote の attrs.quote が ID. 消されたものは除く）.
  * MessageDto.unreadReplies は、そのスレッドのまだ読んでいない返信の数. followingThread は、見ている人がフォローしているか.
  */
 final case class ReplyPreview(id: UUID, author: Option[UserBrief], text: String, createdAt: Timestamp, unread: Boolean)

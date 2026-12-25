@@ -47,9 +47,7 @@ final class UserStore(xa: Transactor[IO]) extends SessionTxStore(xa)
         email.isDefined}, $avatar, $avatar, $timezone, now())
           on conflict (sub) do update set name = excluded.name, email = excluded.email,
             email_verified = excluded.email_verified,
-            avatar_url = case when app_user.avatar_key is not null and ${IdpAvatar.useLocal} then app_user.avatar_url
-                              else excluded.avatar_url end,
-            idp_avatar_url = excluded.idp_avatar_url,
+            ${IdpAvatar.Copied.setPicture(fr0"excluded.idp_avatar_url")},
             last_login_at = now(), idp_revoked_at = null, idp_revoked_reason = null
           returning id, sub, name, email, avatar_url, is_admin, disabled, timezone, is_bot""".query[User].unique
   )
@@ -126,6 +124,24 @@ final class UserStore(xa: Transactor[IO]) extends SessionTxStore(xa)
   /** IdP で戻す. IdP で止めた印だけを外す（管理者が付けた disabled は変えない）. */
   def idpRestore(sub: String): IO[Unit] = tx(idp.restore(sub)).void
 
+  /**
+   * IdP で値が変わった: 名前・メールアドレス・アイコンの URL を合わせる（ログインを待たない. 入れ方は upsert と同じ）.
+   * None の値は今のまま. 知らない sub（まだログインしていない人）・ボットは何もしない.
+   */
+  def updateFromIdp(sub: String,
+                    name: Option[String],
+                    email: Option[String],
+                    emailVerified: Boolean,
+                    picture: Option[String]): IO[Unit] = tx {
+    val sets = List(
+      name.map(v => fr"name = $v"),
+      email.map(v => fr"email = $v, email_verified = $emailVerified"),
+      picture.map(v => IdpAvatar.Copied.setPicture(fr0"$v::text"))
+    ).flatten
+    if sets.isEmpty then ().pure[ConnectionIO]
+    else (fr"update app_user" ++ Sql.set(sets) ++ fr"where sub = $sub and not is_bot").update.run.void
+  }
+
   /** IdP との照らし合わせの対象（OIDC でログインした人の sub. 止めた人も含む. ボット・開発用・取り込んだだけの人は除く）. */
   def oidcSubs: IO[List[String]] =
     tx(idp.subs(List(IdpRevokeSql.DevPrefix, Mattermost.SubPrefix), Some(fr"not is_bot")))
@@ -181,7 +197,7 @@ final class UserStore(xa: Transactor[IO]) extends SessionTxStore(xa)
 
   /**
    * アイコンを sruru と連携しているあいだに上げ直した・外したとき: IdP のアイコンの URL に版を付け直す
-   * （sruru の URL は変わらず、ブラウザに数分控えられるため）. IdP の URL がまだ無い人はそのまま（次のログインで入る）.
+   * （sruru の URL は変わらず、ブラウザに数分控えられるため）. IdP の URL がまだ無い人はそのまま（sruru からの変更の知らせで入る. updateFromIdp）.
    */
   def bustIdpAvatar(id: UUID, at: Instant): IO[Unit] = tx(IdpAvatar.Copied.bust(id, at)).void
 

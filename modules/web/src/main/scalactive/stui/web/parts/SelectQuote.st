@@ -6,7 +6,7 @@ import stui.shared.*
 import java.util.UUID
 import scala.scalajs.js
 
-// 本文の一部を選ぶと出る「❝」のボタン. 押すと、選んだところだけを引用する.
+// 本文の一部を選ぶと出る「引用」のボタン. 押すと、選んだところだけを引用する（入力欄に入る. 続けていくつでも）.
 // メッセージの一覧の中に 1 つ置く. find は一覧にあるメッセージを ID で探す.
 case class Props(find: UUID => Option[MessageDto], onQuote: QuoteDto => Unit = _ => ())
 

@@ -138,7 +138,8 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
                 where r.root_id = any(${roots.toArray}) and r.seq > f.last_read_seq and r.deleted_at is null
                   and r.author_id is distinct from $viewer
                 group by r.root_id""".query[(UUID, Int)].to[List].map(_.toMap)
-        quoted <- quotes(rs.filter(_.deletedAt.isEmpty).flatMap(_.quoteId).distinct)
+        inBody = rs.filter(_.deletedAt.isEmpty).map(m => m.id -> RichText.quoteIds(m.body)).toMap
+        quoted <- quotes((rs.filter(_.deletedAt.isEmpty).flatMap(_.quoteId) ++ inBody.values.flatten).distinct)
       } yield {
         val lm = lasts.groupMap(_._1) { (root, id, a, body, at, seq) =>
           val isUnread = readUpTo.get(root).exists(seq > _) && !a.contains(viewer)
@@ -159,6 +160,13 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
         val fm = files.groupMap(_._2)(f => AttachmentDto(f._1, f._3, f._4, f._5, Files.url(f._1, f._3))).toMap
         rs.map { m =>
           val del = m.deletedAt.isDefined
+          val sources = inBody.getOrElse(m.id, Set.empty).toList.flatMap(quoted.get)
+            .filter(q => q.channelId == m.channelId && !q.dto.deleted)
+          val body = if del then RichText.empty
+          else
+            RichText.showQuotes(m.body)(id =>
+              sources.find(_.dto.id == id).map(q => QuoteSource(q.dto.name, q.dto.text, q.whole))
+            )
           MessageDto(
             m.id,
             m.channelId,
@@ -168,8 +176,8 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
             m.authorId.flatMap(authors.get),
             m.kind,
             m.via,
-            if del then RichText.empty else m.body,
-            if del then "" else RichText.toHtml(m.body),
+            body,
+            if del then "" else RichText.toHtml(body),
             if del then Json.obj() else m.props,
             m.createdAt,
             m.editedAt,
@@ -186,28 +194,42 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
             readUpTo.contains(m.id),
             if del then None
             else
-              m.quoteId.flatMap(quoted.get).map((q, whole) =>
+              m.quoteId.flatMap(quoted.get).map(q =>
                 // 元が編集されて、選んだところが無くなっていたら出さない（言っていないことを引用に見せない）
-                q.copy(excerpt = m.quoteText.filter(t => !q.deleted && QuoteText.within(whole, t)))
+                q.dto.copy(excerpt = m.quoteText.filter(t => !q.dto.deleted && QuoteText.within(q.whole, t)))
               )
+            ,
+            Option.when(sources.nonEmpty)(sources.map(_.dto))
           )
         }
       }
     }
 
   /** 引用したメッセージの概要と、本文の平文（同じチャンネルのものだけを引用できるので、見られる人は引用した側と同じ）. */
-  private def quotes(ids: List[UUID]): ConnectionIO[Map[UUID, (QuoteDto, String)]] =
-    if ids.isEmpty then Map.empty[UUID, (QuoteDto, String)].pure[ConnectionIO]
+  private def quotes(ids: List[UUID]): ConnectionIO[Map[UUID, MessageStore.Quoted]] =
+    if ids.isEmpty then Map.empty[UUID, MessageStore.Quoted].pure[ConnectionIO]
     else
       sql"""select m.id, m.root_id, m.also_channel, coalesce(m.props->>'username', u.name, ''), m.body, m.body_text, m.created_at,
-                   m.deleted_at is not null
+                   m.deleted_at is not null, m.channel_id
             from message m left join app_user u on u.id = m.author_id where m.id = any(${ids.toArray})"""
-        .query[(UUID, Option[UUID], Boolean, String, Json, String, Instant, Boolean)].to[List]
-        .map(_.map { (id, root, also, name, body, text, at, del) =>
+        .query[(UUID, Option[UUID], Boolean, String, Json, String, Instant, Boolean, UUID)].to[List]
+        .map(_.map { (id, root, also, name, body, text, at, del, channel) =>
           // 画像・添付だけの投稿は文字が無いので、ファイル名か「画像」で示す
           val head = List(MessageStore.preview(body), text.take(200)).find(_.nonEmpty).getOrElse("（画像）")
-          id -> (QuoteDto(id, root, also, if del then "" else name, if del then "" else head, at, del), text)
+          id -> MessageStore.Quoted(
+            QuoteDto(id, root, also, if del then "" else name, if del then "" else head, at, del),
+            RichText.toPlain(body),
+            channel
+          )
         }.toMap)
+
+  /** 本文の中で引用できるメッセージ（同じチャンネルの、消していないもの）の、本文の平文. */
+  def quotable(channelId: UUID, ids: Set[UUID]): IO[Map[UUID, String]] =
+    if ids.isEmpty then IO.pure(Map.empty)
+    else
+      tx(sql"""select id, body from message where id = any(${ids.toArray}) and channel_id = $channelId
+               and deleted_at is null and kind <> 'system'""".query[(UUID, Json)].to[List])
+        .map(_.map((id, body) => id -> RichText.toPlain(body)).toMap)
 
   def view(id: UUID, viewer: UUID): IO[Option[MessageDto]] =
     tx(findC(id).flatMap(_.toList.traverse(r => views(List(r), viewer)).map(_.flatten.headOption)))
@@ -728,12 +750,15 @@ object Files {
 
 object MessageStore {
 
+  /** 引用した元のメッセージ. whole は本文の平文. */
+  final private case class Quoted(dto: QuoteDto, whole: String, channelId: UUID)
+
   /** チャンネルの一覧のスレッドのカードに出す、直近の返信の数. */
   val RecentReplies = 2
 
   /** 返信の頭（文字だけ・改行は空白にして 200 文字まで. 画面では 2 行で切る）. */
   def preview(body: Json): String = {
-    val t = RichText.toPlain(body).replaceAll("\\s+", " ").trim
+    val t = RichText.ownText(body).replaceAll("\\s+", " ").trim
     if t.length <= 200 then t else t.take(200) + "…"
   }
 
