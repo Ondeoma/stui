@@ -4,7 +4,7 @@ import stui.shared.*
 
 // チャンネルの自分だけの見た目: 表示名とカラーラベル（ほかの人の画面と、元の名前は変わらない）.
 // チャンネルの設定の「自分の表示」と、サイドバーの「⋯」から使う.
-case class Props(channel: ChannelDto, onSaved: ChannelDto => Unit = _ => ())
+case class Props(channel: ChannelDto, onSaved: ChannelDto => Unit = _ => (), onCancel: Option[() => Unit] = None)
 case class State(name: RV[String], color: RV[String])
 
 // 開いている画面が持つチャンネルは古いことがある（サイドバーから変えた後など）ので、一覧の新しい値から始める
@@ -34,7 +34,8 @@ def original(props: Props): String = Store.realTitle(props.channel)
       </div>
     </div>
     <p class="muted small">表示名と色は自分の画面だけに出ます（どの端末でも同じ）。ほかの人の画面と、元の名前は変わりません。</p>
-    <div class="actions left"><button type="submit" class="primary">保存</button></div>
+    <div class="actions left"><button type="submit" class="primary">保存</button>
+      <button v-if="props.onCancel.isDefined" type="button" @click="props.onCancel.foreach(_())">キャンセル</button></div>
   </form>
 </template>
 

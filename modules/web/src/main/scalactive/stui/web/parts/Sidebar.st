@@ -108,23 +108,15 @@ def channelMenu(c: ChannelDto, zone: String, e: dom.Event): Unit = {
   e.preventDefault(); e.stopPropagation()
   val ids = if (zone.isEmpty) Nil else zoneIds(zone)
   val i = ids.indexOf(c.id)
-  val moves =
-    (if (i > 0) List("up" -> "上へ") else Nil) ++ (if (i >= 0 && i < ids.size - 1) List("down" -> "下へ") else Nil)
-  val toGroups = groups.v.filterNot(g => "g:" + g.id == zone).map(g => ("g:" + g.id) -> s"グループ「${g.name}」へ移す")
-  val out = if (zone.startsWith("g:")) List("out" -> "グループから外す（元の区分に戻す）") else Nil
-  val tab = if (Tabs.enabled) List("tab" -> "新しいタブで開く") else Nil
-  val own = List("url" -> "URL をコピー", "look" -> "表示名と色を変える（自分だけ）")
-  Dialog.choose(s"「${Store.title(c)}」", tab ++ own ++ moves ++ toGroups ++ out :+ ("new" -> "新しいグループを作って移す"), radio = true) {
-    case "tab"  => Store.sideOpen := false; Tabs.openNew(Paths.channel(c.id))
-    case "url"  => Store.copyUrl(c.id)
-    case "look" => Store.look := Some(c)
-    case "up"   => moveTo(c.id, zone, ids.lift(i - 1))
-    case "down" => moveTo(c.id, zone, ids.lift(i + 2))
-    case "out"  => moveTo(c.id, "chans", None)
-    case "new"  => createGroup(Some(c.id))
-    case z if z.startsWith("g:") => moveTo(c.id, z, None)
-    case _ => ()
-  }
+  def on(show: Boolean, label: String)(run: => Unit): List[(String, () => Unit)] = if (show) List(label -> (() => run)) else Nil
+  Store.channelMenu := Some(ChannelMenuOf(c,
+    on(true, "URL をコピー")(Store.copyUrl(c.id)) ++
+      on(Tabs.enabled, "新しいタブで開く") { Store.sideOpen := false; Tabs.openNew(Paths.channel(c.id)) } ++
+      on(i > 0, "上へ")(moveTo(c.id, zone, ids.lift(i - 1))) ++
+      on(i >= 0 && i < ids.size - 1, "下へ")(moveTo(c.id, zone, ids.lift(i + 2))) ++
+      groups.v.map(g => "g:" + g.id -> g.name).filter(_._1 != zone).flatMap((z, name) => on(true, s"グループ「$name」へ移す")(moveTo(c.id, z, None))) ++
+      on(zone.startsWith("g:"), "グループから外す（元の区分に戻す）")(moveTo(c.id, "chans", None)) ++
+      on(true, "新しいグループを作って移す")(createGroup(Some(c.id)))))
 }
 
 def drop(s: State, e: dom.Event): Unit = s.dnd.drop(e) { case (id, (zone, before)) => moveTo(id, zone, before.filterNot(_ == id)) }

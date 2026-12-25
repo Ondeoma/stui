@@ -142,10 +142,7 @@ def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
   </div>
   <CreateChannelDialog v-if='Store.dialog.mapC(d => d == "channel" || d == "voice")' />
   <NewDmDialog v-if='Store.dialog.mapC(_ == "dm")' />
-  <Modal v-for="c in Store.look.mapC(_.toList)" :key="c.id.toString" :onClose="_ => Store.look := None">
-    <h2>{{ Store.prefix(c.kind) }}{{ Store.title(c) }}</h2>
-    <ChannelLook :channel="c" :onSaved="_ => Store.look := None" />
-  </Modal>
+  <ChannelMenu v-for="m in Store.channelMenu.mapC(_.toList)" :key="m.channel.id.toString" :menu="m" />
   <HelpDialog v-if='Store.dialog.mapC(_.startsWith("help:"))' />
   <DialogHost />
   <ToastHost />
@@ -170,7 +167,6 @@ def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
 .side-bg { display: none; }
 .voice-ind { color: #22c55e; }
 .help { font-weight: 700; font-size: 1rem; color: var(--muted); }
-h2 { margin: 0 0 .8rem; font-size: 1.15rem; }
 .resizer { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; z-index: 10; touch-action: none; }
 .resizer:hover, .resizer:active { background: var(--accent-weak); }
 @media (min-width: 761px) { .side.hid { display: none; } }

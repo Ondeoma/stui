@@ -49,8 +49,8 @@ object Store {
     if (dom.window.matchMedia("(max-width: 760px)").matches) sideOpen := !sideOpen.v
     else { sideHidden := !sideHidden.v; Prefs.set("side.hidden", if (sideHidden.v) "1" else "0") }
 
-  /** 表示名と色を変えるチャンネル（サイドバーの「⋯」から開くダイアログ）. */
-  val look: RV[Option[ChannelDto]] = RV(None)
+  /** 開いているチャンネルのメニュー（サイドバーの「⋯」）. */
+  val channelMenu: RV[Option[ChannelMenuOf]] = RV(None)
 
   /** 取得した変更の束（番号, 変更）. 各画面はこれを監視する. */
   val events: RV[(Int, List[ChatEventDto])] = RV((0, Nil))
