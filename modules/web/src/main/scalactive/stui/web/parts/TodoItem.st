@@ -106,7 +106,7 @@ def calIcon(p: String): String = if (p == TodoCalendar.Google) "☑️" else "�
 
 <style scoped>
 .todo { display: flex; gap: .6rem; align-items: flex-start; padding: .55rem .8rem; border-bottom: 1px solid var(--line); position: relative; }
-.todo:hover { background: var(--msg-hover); }
+.todo:hover { background: var(--hover); }
 .todo.hl { background: var(--hl); box-shadow: inset 3px 0 0 var(--warn); }
 .chk { margin-top: .25rem; width: 1.05rem; height: 1.05rem; flex: none; cursor: pointer; }
 .main { flex: 1; min-width: 0; }

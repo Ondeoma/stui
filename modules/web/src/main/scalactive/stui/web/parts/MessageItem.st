@@ -6,8 +6,8 @@ import stui.shared.*
 import java.util.UUID
 
 // メッセージ1件（本文・添付・リアクション・スレッドの返信の数・操作のメニュー・その場での編集）.
-// compact は同じ人の続けての投稿（アイコンと名前を省く）.
-case class Props(m: MessageDto, compact: Boolean = false, inThread: Boolean = false, canPost: Boolean = true, canManage: Boolean = false,
+// 同じ人が続けて書いた投稿は 1 つの薄い面にまとめる（Runs）. compact はその 2 件目から（アイコンと名前を省く）、last は最後の 1 件.
+case class Props(m: MessageDto, compact: Boolean = false, last: Boolean = true, inThread: Boolean = false, canPost: Boolean = true, canManage: Boolean = false,
                  highlight: Boolean = false, editing: Boolean = false,
                  onEdit: Option[UUID] => Unit = _ => (), onReply: MessageDto => Unit = _ => (), onChanged: MessageDto => Unit = _ => (),
                  onRemoved: UUID => Unit = _ => (), onQuote: Option[MessageDto => Unit] = None, onOpenQuote: QuoteDto => Unit = Quotes.open)
@@ -127,7 +127,7 @@ def reacted(r: ReactionDto): Boolean = r.users.exists(u => Store.myId.contains(u
 def chipClass(r: ReactionDto): String = if (reacted(r)) "react on" else "react"
 def names(r: ReactionDto): String = r.users.map(_.name).mkString("、") + Reactions.customName(r.emoji).fold("")(n => s"（:$n:）")
 def cls(props: Props): String =
-  List("msg", if (props.compact) "compact" else "", if (props.highlight) "hl" else "", if (props.m.pinned) "pinned" else "",
+  List("msg", if (props.compact) "compact" else "", if (props.last) "last" else "", if (props.highlight) "hl" else "", if (props.m.pinned) "pinned" else "",
     if (isSystem(props)) "system" else "").filter(_.nonEmpty).mkString(" ")
 def edited(props: Props): Boolean = props.m.editedAt.isDefined
 /** スレッドを開く（タブ機能を使っていれば、Ctrl（Cmd）+クリックで新しいタブ）. */
@@ -240,9 +240,12 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
 </template>
 
 <style scoped>
-.msg { position: relative; display: flex; gap: .6rem; padding: .35rem 1.1rem .35rem .9rem; }
+.msg { position: relative; display: flex; gap: .6rem; margin: .5rem .6rem 0; padding: .5rem .7rem .2rem .6rem; background: var(--msg-bg);
+  border-radius: 10px 10px 0 0; }
 .msg:hover { background: var(--msg-hover); }
-.msg.compact { padding-top: .05rem; padding-bottom: .05rem; }
+/* 続けての投稿は、上とつなげて 1 つの面にする */
+.msg.compact { margin-top: 0; padding-top: .2rem; border-radius: 0; }
+.msg.last { padding-bottom: .5rem; border-bottom-left-radius: 10px; border-bottom-right-radius: 10px; }
 .msg.hl { background: var(--hl); box-shadow: inset 3px 0 0 var(--warn); }
 .msg.pinned { background: var(--pin-bg); }
 .gutter { width: 40px; flex: none; display: flex; justify-content: center; }
@@ -309,11 +312,11 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
 .menu button:hover { background: var(--hover); }
 .menu .danger { color: var(--danger); }
 .menu.up { top: auto; bottom: 2rem; }
-.msg.system { padding-top: .15rem; padding-bottom: .15rem; }
+.msg.system { margin-top: .15rem; padding-top: .15rem; padding-bottom: .15rem; background: none; }
 .sys { color: var(--muted); font-size: .85rem; padding-left: 50px; display: flex; gap: .5rem; align-items: baseline; }
-.sys-time { font-size: .7rem; }
+.sys-time { font-size: .7rem; flex: none; }
 @media (max-width: 760px) {
-  .msg { padding-right: .6rem; padding-left: .5rem; }
+  .msg { margin-left: .35rem; margin-right: .35rem; padding-right: .5rem; padding-left: .4rem; }
   .img img { max-width: 100%; }
   .tools { right: .4rem; }
 }

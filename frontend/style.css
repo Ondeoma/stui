@@ -194,12 +194,12 @@ table.list tr.clickable:hover td { background: var(--hover); }
 /* サイドバー（ライト・ダークとも濃い色） */
 :root {
   --side-bg: #1f2a44; --side-fg: #f1f5f9; --side-muted: #b6c2d6; --side-hover: rgba(255, 255, 255, .09); --side-active: #2563eb;
-  --side-line: rgba(255, 255, 255, .1); --msg-hover: #f8fafc; --hl: #fef9c3; --pin-bg: #fffbeb;
+  --side-line: rgba(255, 255, 255, .1); --msg-bg: #f3f5f8; --msg-hover: #e9eef4; --hl: #fef9c3; --pin-bg: #fffbeb;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --side-bg: #080d18; --side-active: #1d4ed8; --msg-hover: #0f1728; --hl: #3b3410; --pin-bg: #221d0d; }
+  :root:not([data-theme="light"]) { --side-bg: #080d18; --side-active: #1d4ed8; --msg-bg: #172136; --msg-hover: #202c45; --hl: #3b3410; --pin-bg: #221d0d; }
 }
-:root[data-theme="dark"] { --side-bg: #080d18; --side-active: #1d4ed8; --msg-hover: #0f1728; --hl: #3b3410; --pin-bg: #221d0d; }
+:root[data-theme="dark"] { --side-bg: #080d18; --side-active: #1d4ed8; --msg-bg: #172136; --msg-hover: #202c45; --hl: #3b3410; --pin-bg: #221d0d; }
 
 /* チャンネルのカラーラベル（ChannelColor. 濃いサイドバーでも本文の地でも見分けられる明るさ） */
 .cl-red { --cl: #ef4444; } .cl-orange { --cl: #f97316; } .cl-yellow { --cl: #eab308; } .cl-green { --cl: #22c55e; } .cl-teal { --cl: #14b8a6; }

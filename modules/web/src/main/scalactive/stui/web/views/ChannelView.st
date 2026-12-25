@@ -15,7 +15,7 @@ case class Props(channelId: UUID, threadRoot: Option[UUID] = None, embedded: Boo
                  target: Option[UUID] = None)
 
 /** 一覧の1行（表示に使う値をまとめて持つ. 値が変わった行だけ描き直される）. */
-case class Row(m: MessageDto, compact: Boolean, editing: Boolean, hl: Boolean, day: Option[String], newLine: Boolean, canPost: Boolean,
+case class Row(m: MessageDto, compact: Boolean, last: Boolean, editing: Boolean, hl: Boolean, day: Option[String], newLine: Boolean, canPost: Boolean,
                canManage: Boolean)
 
 case class State(channel: RV[Option[ChannelDto]] = RV(None),
@@ -268,17 +268,6 @@ def removeBookmark(s: State, props: Props, b: BookmarkDto): Unit = Dialog.confir
 
 def openMember(u: UserBrief): Unit = if (!u.bot) Store.openDm(List(u.id))
 
-/** 1つ前のメッセージと同じ人の続けての投稿か（5分以内）. */
-def compact(s: State, i: Int): Boolean = {
-  val l = s.list.v
-  i > 0 && {
-    val (p, m) = (l(i - 1), l(i))
-    p.kind != "system" && m.kind != "system" && p.author.map(_.id) == m.author.map(_.id) && p.props.hcursor.get[String]("username").toOption ==
-      m.props.hcursor.get[String]("username").toOption && m.createdAt.toEpochMilli - p.createdAt.toEpochMilli < 5 * 60 * 1000 &&
-      Fmt.dayKey(p.createdAt) == Fmt.dayKey(m.createdAt) && !m.alsoChannel && !newDivider(s, i)
-  }
-}
-
 def dayHead(s: State, i: Int): Option[String] = {
   val l = s.list.v
   Option.when(i == 0 || Fmt.dayKey(l(i - 1).createdAt) != Fmt.dayKey(l(i).createdAt))(Fmt.dayLabel(l(i).createdAt))
@@ -297,7 +286,11 @@ def rows(s: State) = computed {
   val post = s.channel.v.exists(c => c.member && !c.archived)
   val manage = s.channel.v.exists(_.role.contains(ChannelRole.Admin)) || Store.me.v.exists(_.isAdmin)
   s.readUpTo.v
-  s.list.v.zipWithIndex.map((m, i) => Row(m, compact(s, i), e.contains(m.id), h.contains(m.id), dayHead(s, i), newDivider(s, i), post, manage))
+  val l = s.list.v
+  val marks = Runs.marks(l, i => l(i).alsoChannel || newDivider(s, i))
+  l.zip(marks).zipWithIndex.map { case ((m, (compact, last)), i) =>
+    Row(m, compact, last, e.contains(m.id), h.contains(m.id), dayHead(s, i), newDivider(s, i), post, manage)
+  }
 }
 def loaded(s: State) = s.channel.mapC(_.isDefined)
 def showIntro(s: State) = computed { !s.hasMore.v && !s.loading.v }
@@ -379,7 +372,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
         <template v-for="r in rows(s)" :key="r.m.id">
           <div v-if="r.day.isDefined" class="day"><span>{{ r.day.getOrElse("") }}</span></div>
           <div v-if="r.newLine" class="new-line"><span>新着</span></div>
-          <MessageItem :m="r.m" :compact="r.compact" :canPost="r.canPost" :canManage="r.canManage" :highlight="r.hl"
+          <MessageItem :m="r.m" :compact="r.compact" :last="r.last" :canPost="r.canPost" :canManage="r.canManage" :highlight="r.hl"
             :editing="r.editing" :onEdit="e => s.editing := e" :onReply="m => openThread(s, props, m)" :onChanged="m => replace(s, m)"
             :onQuote="Some(m => s.quote := Some(Quotes.of(m)))" :onOpenQuote="q => openQuote(s, props, q)"
             :onRemoved="id => removed(s, id)" />

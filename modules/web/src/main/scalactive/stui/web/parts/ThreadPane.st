@@ -10,7 +10,7 @@ import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 case class Props(rootId: UUID, channelId: UUID, highlight: Option[UUID] = None, canPost: Boolean = true, canManage: Boolean = false,
                  onClose: Unit => Unit = _ => (), expand: Boolean = false, onOpenQuote: QuoteDto => Unit = Quotes.open)
 
-case class TRow(m: MessageDto, editing: Boolean, hl: Boolean)
+case class TRow(m: MessageDto, editing: Boolean, hl: Boolean, compact: Boolean = false, last: Boolean = true)
 
 case class State(root: RV[Option[MessageDto]] = RV(None),
                  replies: RV[List[MessageDto]] = RV(Nil),
@@ -90,7 +90,8 @@ def editLast(s: State): Unit =
 def rows(s: State, props: Props) = computed {
   val e = s.editing.v
   val h = s.hl.v
-  s.replies.v.map(m => TRow(m, e.contains(m.id), h.contains(m.id)))
+  val l = s.replies.v
+  l.zip(Runs.marks(l)).map { case (m, (compact, last)) => TRow(m, e.contains(m.id), h.contains(m.id), compact, last) }
 }
 def rootRows(s: State) = computed { val e = s.editing.v; val h = s.hl.v; s.root.v.toList.map(r => TRow(r, e.contains(r.id), h.contains(r.id))) }
 def count(s: State) = s.replies.mapC(r => s"${r.size}件の返信")
@@ -119,7 +120,7 @@ def inOwnTab(props: Props): Boolean = Tabs.list.v.active.exists(_.root.contains(
     </div>
     <div class="count"><span>{{ count(s) }}</span></div>
     <div v-for="r in rows(s, props)" :key="r.m.id" :id='"tmsg-" + r.m.id'>
-      <MessageItem :m="r.m" :inThread="true" :canPost="props.canPost" :canManage="props.canManage" :highlight="r.hl" :editing="r.editing"
+      <MessageItem :m="r.m" :compact="r.compact" :last="r.last" :inThread="true" :canPost="props.canPost" :canManage="props.canManage" :highlight="r.hl" :editing="r.editing"
         :onQuote="Some(m => s.quote := Some(Quotes.of(m)))" :onOpenQuote="q => openQuote(s, props, q)"
         :onEdit="e => s.editing := e" :onChanged="m => merge(s, props, List(m))" :onRemoved="id => s.replies := s.replies.v.filterNot(_.id == id)" />
     </div>

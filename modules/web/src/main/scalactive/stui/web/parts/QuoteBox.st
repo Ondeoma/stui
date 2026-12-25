@@ -23,7 +23,7 @@ def hint(props: Props): String = if (props.onOpen.isDefined && !props.q.deleted)
 </template>
 
 <style scoped>
-.quote { position: relative; border-left: 3px solid var(--accent); background: var(--card); border-radius: 0 7px 7px 0; padding: .25rem .6rem; margin: .2rem 0 .25rem;
+.quote { position: relative; border-left: 3px solid var(--accent); background: var(--bg); border-radius: 0 7px 7px 0; padding: .25rem .6rem; margin: .2rem 0 .25rem;
   max-width: 620px; font-size: .84rem; min-width: 0; }
 .quote.link { cursor: pointer; }
 .quote.link:hover { background: var(--hover); }
