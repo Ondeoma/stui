@@ -31,7 +31,8 @@ final case class MessageRow(id: UUID,
                             createdAt: Instant,
                             editedAt: Option[Instant],
                             deletedAt: Option[Instant],
-                            quoteId: Option[UUID])
+                            quoteId: Option[UUID],
+                            quoteText: Option[String])
 
 /** 投稿する内容。 */
 final case class NewMessage(channelId: UUID,
@@ -44,7 +45,8 @@ final case class NewMessage(channelId: UUID,
                             text: String,
                             props: Json,
                             attachmentIds: List[UUID] = Nil,
-                            quoteId: Option[UUID] = None)
+                            quoteId: Option[UUID] = None,
+                            quoteText: Option[String] = None)
 
 /** 投稿していない添付の、数と合計の大きさ（バイト）。 */
 final case class PendingUsage(files: Int, bytes: Long)
@@ -182,15 +184,20 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
             lm.getOrElse(m.id, Nil),
             unread.getOrElse(m.id, 0),
             readUpTo.contains(m.id),
-            if del then None else m.quoteId.flatMap(quoted.get)
+            if del then None
+            else
+              m.quoteId.flatMap(quoted.get).map((q, whole) =>
+                // 元が編集されて、選んだところが無くなっていたら出さない（言っていないことを引用に見せない）
+                q.copy(excerpt = m.quoteText.filter(t => !q.deleted && QuoteText.within(whole, t)))
+              )
           )
         }
       }
     }
 
-  /** 引用したメッセージの概要（同じチャンネルのものだけを引用できるので、見られる人は引用した側と同じ）. */
-  private def quotes(ids: List[UUID]): ConnectionIO[Map[UUID, QuoteDto]] =
-    if ids.isEmpty then Map.empty[UUID, QuoteDto].pure[ConnectionIO]
+  /** 引用したメッセージの概要と、本文の平文（同じチャンネルのものだけを引用できるので、見られる人は引用した側と同じ）. */
+  private def quotes(ids: List[UUID]): ConnectionIO[Map[UUID, (QuoteDto, String)]] =
+    if ids.isEmpty then Map.empty[UUID, (QuoteDto, String)].pure[ConnectionIO]
     else
       sql"""select m.id, m.root_id, m.also_channel, coalesce(m.props->>'username', u.name, ''), m.body, m.body_text, m.created_at,
                    m.deleted_at is not null
@@ -199,7 +206,7 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
         .map(_.map { (id, root, also, name, body, text, at, del) =>
           // 画像・添付だけの投稿は文字が無いので、ファイル名か「画像」で示す
           val head = List(MessageStore.preview(body), text.take(200)).find(_.nonEmpty).getOrElse("（画像）")
-          id -> QuoteDto(id, root, also, if del then "" else name, if del then "" else head, at, del)
+          id -> (QuoteDto(id, root, also, if del then "" else name, if del then "" else head, at, del), text)
         }.toMap)
 
   def view(id: UUID, viewer: UUID): IO[Option[MessageDto]] =
@@ -361,8 +368,8 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
     val id = UUID.randomUUID()
     for {
       _ <-
-        sql"""insert into message (id, channel_id, root_id, also_channel, author_id, kind, via, body, body_text, props, quote_id)
-                 values ($id, ${n.channelId}, ${n.rootId}, ${n.alsoChannel}, ${n.authorId}, ${n.kind}, ${n.via}, ${n.body}, ${n.text}, ${n.props}, ${n.quoteId})"""
+        sql"""insert into message (id, channel_id, root_id, also_channel, author_id, kind, via, body, body_text, props, quote_id, quote_text)
+                 values ($id, ${n.channelId}, ${n.rootId}, ${n.alsoChannel}, ${n.authorId}, ${n.kind}, ${n.via}, ${n.body}, ${n.text}, ${n.props}, ${n.quoteId}, ${n.quoteText})"""
           .update.run
       names <- if n.attachmentIds.isEmpty then List.empty[String].pure[ConnectionIO]
       else
@@ -733,5 +740,5 @@ object MessageStore {
   /** MessageRow の列（メッセージの別名は m）。検索（SearchStore）でも使う。 */
   val cols: Fragment =
     fr"""m.id, m.seq, m.channel_id, m.root_id, m.also_channel, m.author_id, m.kind, m.via, m.body, m.body_text, m.props,
-          m.reply_count, m.last_reply_at, m.pinned_at, m.created_at, m.edited_at, m.deleted_at, m.quote_id"""
+          m.reply_count, m.last_reply_at, m.pinned_at, m.created_at, m.edited_at, m.deleted_at, m.quote_id, m.quote_text"""
 }

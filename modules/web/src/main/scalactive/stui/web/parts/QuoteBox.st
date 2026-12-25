@@ -15,7 +15,8 @@ def hint(props: Props): String = if (props.onOpen.isDefined && !props.q.deleted)
     <span v-if="props.q.deleted" class="muted gone">（引用したメッセージは削除されました）</span>
     <template v-else>
       <div class="qhead"><span class="ico ico-reply"></span><b>{{ props.q.name }}</b><span class="muted">{{ Keys.posted(props.q.createdAt) }}</span></div>
-      <div class="qtext">{{ props.q.text }}</div>
+      <div v-if="props.q.excerpt.isDefined" class="qtext part">{{ props.q.excerpt.getOrElse("") }}</div>
+      <div v-else class="qtext">{{ props.q.text }}</div>
     </template>
     <button v-if="props.onClear.isDefined" type="button" class="qx" title="引用をやめる" @click="props.onClear.foreach(_())">×</button>
   </div>
@@ -31,6 +32,8 @@ def hint(props: Props): String = if (props.onOpen.isDefined && !props.q.deleted)
 .qhead .muted { flex: none; }
 .qhead .ico { color: var(--accent); flex: none; }
 .qtext { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; color: var(--muted); }
+/* 選んだところだけの引用は、改行を残して長めに見せる */
+.part { -webkit-line-clamp: 8; white-space: pre-line; }
 .gone { font-style: italic; }
 .qx { position: absolute; right: .2rem; top: .1rem; border: none; background: none; padding: 0 .4rem; font-size: 1.05rem; line-height: 1.4; }
 </style>

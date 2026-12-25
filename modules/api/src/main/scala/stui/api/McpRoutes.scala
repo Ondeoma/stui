@@ -108,7 +108,7 @@ final class McpRoutes(api: HttpRoutes[IO],
     )
     val quote = c.downField("quote").focus.filter(!_.isNull).map(q =>
       if q.hcursor.get[Boolean]("deleted").contains(true) then "引用: （削除されました）"
-      else s"引用: ${s(q, "name")}「${s(q, "text")}」（id=${s(q, "id")}）"
+      else s"引用: ${s(q, "name")}「${opt(q.hcursor, "excerpt").getOrElse(s(q, "text"))}」（id=${s(q, "id")}）"
     )
     List(
       Some(s"[${s(m, "createdAt").take(16).replace('T', ' ')}] $name: ${
@@ -217,7 +217,8 @@ final class McpRoutes(api: HttpRoutes[IO],
         "text" -> str("本文（Markdown。attachmentIds が無ければ必須）"),
         "attachmentIds" -> strs("付けるファイルの file_id（upload_file で受け取ったもの）"),
         "threadId" -> str("返信するスレッドの親メッセージ ID"),
-        "quoteId" -> str("引用するメッセージの ID（同じチャンネルのもの）")
+        "quoteId" -> str("引用するメッセージの ID（同じチャンネルのもの）"),
+        "quoteText" -> str("本文の一部だけを引用するときの、その文字（元の本文のとおりに）")
       ),
       readOnly = false
     ) {
@@ -235,7 +236,8 @@ final class McpRoutes(api: HttpRoutes[IO],
                   "body" -> t.asJson,
                   "rootId" -> opt(a, "threadId").filter(_.nonEmpty).asJson,
                   "attachmentIds" -> files.asJson,
-                  "quoteId" -> opt(a, "quoteId").filter(_.nonEmpty).asJson
+                  "quoteId" -> opt(a, "quoteId").filter(_.nonEmpty).asJson,
+                  "quoteText" -> opt(a, "quoteText").asJson
                 ))
               )
                 .map(_.map(m => s"投稿しました: $base/m/${s(m, "id")}"))

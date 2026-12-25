@@ -111,6 +111,7 @@ def inOwnTab(props: Props): Boolean = Tabs.list.v.active.exists(_.root.contains(
   </div>
   <div class="tbody" ref="s.scroller">
     <p v-if="s.error.mapC(_.nonEmpty)" class="error pad">{{ s.error }}</p>
+    <SelectQuote v-if="props.canPost" :find="id => (s.root.v.toList ++ s.replies.v).find(_.id == id)" :onQuote="q => s.quote := Some(q)" />
     <div v-for="r in rootRows(s)" :key="r.m.id" :id='"tmsg-" + r.m.id' class="root">
       <MessageItem :m="r.m" :inThread="true" :canPost="props.canPost" :canManage="props.canManage" :highlight="r.hl" :editing="r.editing"
         :onQuote="Some(m => s.quote := Some(Quotes.of(m)))" :onOpenQuote="q => openQuote(s, props, q)"

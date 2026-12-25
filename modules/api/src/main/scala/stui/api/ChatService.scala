@@ -71,7 +71,8 @@ final class ChatService(channels: ChannelStore,
               Json.obj(),
               "user",
               r.attachmentIds.getOrElse(Nil),
-              r.quoteId
+              r.quoteId,
+              r.quoteText
             ).flatTap(res => IO.whenA(res.isRight && s.isSession)(messages.deleteDraft(s.user.id, channelId, r.rootId)))
         }
     }
@@ -89,7 +90,8 @@ final class ChatService(channels: ChannelStore,
               props: Json,
               kind: String,
               attachmentIds: List[UUID] = Nil,
-              quoteId: Option[UUID] = None): Res[MessageDto] = {
+              quoteId: Option[UUID] = None,
+              quoteText: Option[String] = None): Res[MessageDto] = {
     val text = RichText.toPlain(doc)
     if RichText.isBlank(doc) && attachmentIds.isEmpty then IO.pure(Left(AppError(ErrorCode.MessageTextRequired)))
     else if attachmentIds.size > 20 then IO.pure(Left(AppError(ErrorCode.MessageTooManyAttachments)))
@@ -119,7 +121,8 @@ final class ChatService(channels: ChannelStore,
               text,
               props,
               attachmentIds,
-              quoteId
+              quoteId,
+              quote.flatMap(q => quoteText.flatMap(QuoteText.clean).filter(QuoteText.within(q.bodyText, _)))
             ))
             v <- messages.view(m.id, author.user.id).map(_.get)
             _ <- sbirds.observe.Telemetry.span("chat.fanout")(fanout(c, author, m, doc, text)).handleErrorWith(e =>

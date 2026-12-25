@@ -80,6 +80,25 @@ class QuoteReadStatusSpec extends ApiDbSuite {
     } yield ())
   }
 
+  test("一部だけの引用: 選んだところが付く. 元の本文に無い文字は付けない. 元を直して無くなったら出さない") {
+    def excerpt(j: Json) = j.hcursor.get[QuoteDto]("quote").toOption.flatMap(_.excerpt)
+    withDb(for {
+      r <- room("excerpt")
+      m <- r.post(r.a, "一行目です\n\n- **二つ目** の行\n- 三つ目")
+      id = str(m._2, "id")
+      q <- r.post(r.b, "ここ", "quoteId" -> id.asJson, "quoteText" -> "  二つ目 の行\n\n三つ目 ".asJson)
+      _ = assertEquals(excerpt(q._2), Some("二つ目 の行\n三つ目"), q._2.noSpaces)
+      x <- r.post(r.b, "うそ", "quoteId" -> id.asJson, "quoteText" -> "言っていないこと".asJson)
+      _ = assertEquals((x._1.isSuccess, excerpt(x._2)), (true, None))
+      _ <- r.as(r.a, PUT, s"/api/messages/$id", Some(Json.obj("body" -> "書き直し".asJson)))
+      g <- r.as(r.b, GET, s"/api/messages/${str(q._2, "id")}")
+      _ = assertEquals(
+        (excerpt(g._2), g._2.hcursor.downField("quote").get[String]("text").toOption),
+        (None, Some("書き直し"))
+      )
+    } yield ())
+  }
+
   test("既読: 読むと進み、未読に戻しても戻らない. スレッドはフォローしていない人の分も残る. 参加していない人は見られない") {
     withDb(for {
       r <- room("reads")

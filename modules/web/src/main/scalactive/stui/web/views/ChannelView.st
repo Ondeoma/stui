@@ -375,6 +375,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
             <button v-if="memberNotDm(s)" class="small" @click='openSettings(s, "members")'>👤 メンバーを追加</button>
           </div>
         </div>
+        <SelectQuote v-if="canPost(s)" :find="id => s.list.v.find(_.id == id)" :onQuote="q => s.quote := Some(q)" />
         <template v-for="r in rows(s)" :key="r.m.id">
           <div v-if="r.day.isDefined" class="day"><span>{{ r.day.getOrElse("") }}</span></div>
           <div v-if="r.newLine" class="new-line"><span>新着</span></div>

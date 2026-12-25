@@ -374,7 +374,7 @@ final case class ReplyPreview(id: UUID, author: Option[UserBrief], text: String,
 
 /**
  * 引用したメッセージ（返信で引用）. name は書いた人の表示名、text は本文の文字だけの頭. 削除されていれば deleted で、name と text は空.
- * rootId があればスレッドの返信（alsoChannel ならチャンネルにも出ている）.
+ * rootId があればスレッドの返信（alsoChannel ならチャンネルにも出ている）. excerpt は一部だけを引用したときの、選んだところ.
  */
 final case class QuoteDto(id: UUID,
                           rootId: Option[UUID],
@@ -382,7 +382,8 @@ final case class QuoteDto(id: UUID,
                           name: String,
                           text: String,
                           createdAt: Timestamp,
-                          deleted: Boolean) derives Encoder.AsObject, Decoder
+                          deleted: Boolean,
+                          excerpt: Option[String] = None) derives Encoder.AsObject, Decoder
 
 /** チャンネルのメンバーと、既読の位置（seq 以下のメッセージを読んだ. まだなら 0）. 参加（joinedAt）より前のメッセージは数えない. */
 final case class ReaderDto(user: UserBrief, joinedAt: Timestamp, seq: Long) derives Encoder.AsObject, Decoder
@@ -391,12 +392,13 @@ final case class ReaderDto(user: UserBrief, joinedAt: Timestamp, seq: Long) deri
 final case class ReadMarkDto(channelId: UUID, rootId: Option[UUID], userId: UUID, seq: Long)
   derives Encoder.AsObject, Decoder
 
-/** 投稿. body は Tiptap の文書（API では Markdown の文字列も可）. attachmentIds は先にアップロードした添付. quoteId は引用するメッセージ（同じチャンネルのもの）. */
+/** 投稿. body は Tiptap の文書（API では Markdown の文字列も可）. attachmentIds は先にアップロードした添付. quoteId は引用するメッセージ（同じチャンネルのもの）、quoteText はその本文の一部だけを引用するときの文字. */
 final case class PostMessageReq(body: Json,
                                 rootId: Option[UUID] = None,
                                 alsoChannel: Option[Boolean] = None,
                                 attachmentIds: Option[List[UUID]] = None,
-                                quoteId: Option[UUID] = None) derives Encoder.AsObject, Decoder
+                                quoteId: Option[UUID] = None,
+                                quoteText: Option[String] = None) derives Encoder.AsObject, Decoder
 
 final case class EditMessageReq(body: Json) derives Encoder.AsObject, Decoder
 

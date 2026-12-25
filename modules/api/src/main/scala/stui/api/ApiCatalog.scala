@@ -71,7 +71,7 @@ object ApiCatalog {
     Endpoint(
       "POST",
       "/api/channels/{channelId}/messages",
-      "投稿する {body: Tiptap の文書 または Markdown の文字列, rootId?, alsoChannel?, attachmentIds?, quoteId?: 引用するメッセージ（同じチャンネルのもの）}"
+      "投稿する {body: Tiptap の文書 または Markdown の文字列, rootId?, alsoChannel?, attachmentIds?, quoteId?: 引用するメッセージ（同じチャンネルのもの）, quoteText?: その本文の一部だけを引用するときの文字}"
     ),
     Endpoint("POST", "/api/channels/{channelId}/files", "ファイルを添付する（multipart/form-data の file。投稿の attachmentIds に入れる）"),
     Endpoint("GET", "/api/channels/{channelId}/pins", "ピン留めしたメッセージ"),

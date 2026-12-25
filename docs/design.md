@@ -67,8 +67,9 @@ stui はチームのためのコミュニケーションツールです（チャ
 - `user_status(user_id, mode, mode_until, emoji, message, message_until)` … 自分で決めるステータス（`mode`: `auto`・`dnd`・`offline`。期限を過ぎたら無いものとして読む）
 - `channel_bookmark(channel_id, title, url, emoji, position)` … ヘッダーに並べるリンク
 - `message(id, seq, channel_id, root_id, also_channel, author_id, kind, via, body jsonb, body_text, props jsonb, reply_count, last_reply_at,
-          pinned_at, created_at, edited_at, deleted_at, quote_id)`
-  - `quote_id` は引用したメッセージ（同じチャンネルのものだけ）。
+          pinned_at, created_at, edited_at, deleted_at, quote_id, quote_text)`
+  - `quote_id` は引用したメッセージ（同じチャンネルのものだけ）。`quote_text` は一部だけの引用で選んだところ
+    （元の本文に無ければ、投稿のときは捨て、読むときは出さない）。
   - `seq` は全体の通し番号（並び順・未読・画面の差分）。`root_id` があればスレッドの返信（`also_channel` ならチャンネルにも出す）。
   - `kind`: `user`・`system`（参加・退出・トピックの変更・ピン留め）・`bot`。`props` に会議（`meeting`）・Webhook の表示名（`username`・`iconUrl`）など。
   - 削除は `deleted_at`（返信が残っていれば「削除されました」として一覧に残す）。

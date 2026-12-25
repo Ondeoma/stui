@@ -51,8 +51,10 @@ def viaLabel(props: Props): String = props.m.via match {
   case _          => ""
 }
 
-def images(props: Props): List[AttachmentDto] = props.m.attachments.filter(_.contentType.startsWith("image/"))
-def files(props: Props): List[AttachmentDto] = props.m.attachments.filterNot(_.contentType.startsWith("image/"))
+/** 画面で見せられる画像（サーバーがそのまま表示させる種類. SVG などはファイルとして出す）. */
+def isImage(a: AttachmentDto): Boolean = Set("image/png", "image/jpeg", "image/gif", "image/webp").contains(a.contentType)
+def images(props: Props): List[AttachmentDto] = props.m.attachments.filter(isImage)
+def files(props: Props): List[AttachmentDto] = props.m.attachments.filterNot(isImage)
 
 /** 画像（本文に埋め込んだものと添付）の数. たためるのは 1 枚以上あるとき. */
 def imageCount(props: Props): Int = images(props).size + ImageFold.inline(props.m.html)
@@ -188,8 +190,8 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
             <div class="grow"><b>{{ meeting(props).map(_._2).getOrElse("") }}</b><div class="muted small">{{ AppNames.of("skaka") }} の Web 会議</div></div>
             <a class="btn primary small" :href='meeting(props).map(_._1).getOrElse("#")' target="_blank" rel="noopener">参加する</a>
           </div>
-          <div v-if="images(props).nonEmpty && !folded(props).v" class="images">
-            <a v-for="a in images(props)" :key="a.id" :href="a.url" target="_blank" rel="noopener" class="img"><img :src="a.url" :alt="a.fileName" loading="lazy"></a>
+          <div v-if="images(props).nonEmpty && !folded(props).v" class="images" v-rich="props.m.id">
+            <span v-for="a in images(props)" :key="a.id" class="img"><img :src="a.url" :alt="a.fileName" :title="a.fileName" loading="lazy"></span>
           </div>
           <div v-if="files(props).nonEmpty" class="files">
             <a v-for="a in files(props)" :key="a.id" :href="a.url" target="_blank" rel="noopener" class="file">
@@ -267,7 +269,8 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
 /* 続けての投稿（名前と時刻を省く）では、本文の上に置く */
 .cfold { line-height: 1.2; }
 .images { display: flex; gap: .4rem; flex-wrap: wrap; margin: .35rem 0; }
-.img img { max-width: 360px; max-height: 260px; border-radius: 8px; border: 1px solid var(--line); display: block; object-fit: cover; }
+.img { max-width: 100%; }
+.img img { max-width: min(360px, 100%); max-height: 260px; border-radius: 8px; border: 1px solid var(--line); display: block; object-fit: cover; }
 .files { display: flex; flex-direction: column; gap: .3rem; margin: .35rem 0; }
 .file { display: flex; gap: .5rem; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: .45rem .7rem; max-width: 420px;
   color: var(--fg); background: var(--card); }

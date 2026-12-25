@@ -75,7 +75,7 @@ def send(s: State, props: Props): Unit = s.editor.v.foreach { ed =>
     s.pending := None
     val body = Editor.fromJs(ed.getJSON())
     Toasts.report(s.act.run(Api.postMessage(props.channelId,
-      PostMessageReq(body, props.rootId, Option.when(s.also.v)(true), Option.when(s.files.v.nonEmpty)(s.files.v.map(_.id)), props.quote.v.map(_.id))))) { m =>
+      PostMessageReq(body, props.rootId, Option.when(s.also.v)(true), Option.when(s.files.v.nonEmpty)(s.files.v.map(_.id)), props.quote.v.map(_.id), props.quote.v.flatMap(_.excerpt))))) { m =>
       reset(s)
       props.quote := None
       Presence.sent(props.channelId, props.rootId)
@@ -134,7 +134,7 @@ def channelLabel(props: Props): String = Store.channel(props.channelId).map(c =>
   <div class="composer">
     <div class="typing" aria-live="polite">{{ typingNow(props) }}</div>
     <div v-for="d in s.draft.mapC(_.toList)" :class="boxClass(s)">
-      <div v-for="q in props.quote.mapC(_.toList)" :key="q.id.toString" class="quoting"><QuoteBox :q="q" :onClear="Some(() => props.quote := None)" /></div>
+      <div v-for="q in props.quote.mapC(_.toList)" :key="q.id.toString + q.excerpt" class="quoting"><QuoteBox :q="q" :onClear="Some(() => props.quote := None)" /></div>
       <RichEditor :placeholder="props.placeholder" :content="d" :channelId="Some(props.channelId)" :rootId="props.rootId" :enterSubmit="true"
         :upload="Some(upload(s, props))" :onArrowUp="Some(props.onEditLast)"
         :onReady="h => s.editor := Some(h)" :onSubmit="_ => send(s, props)" :onChange="j => changed(s, props, j)" />
