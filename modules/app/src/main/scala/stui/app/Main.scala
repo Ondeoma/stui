@@ -146,7 +146,7 @@ object Main extends IOApp.Simple {
             new AdminRoutes(users, activity, sess, access).routes <+>
             new AdminChannelRoutes(channels, messages, chat, voice, activity, sess, access).routes <+>
             new WorkHoursRoutes(workHours, sess, access).routes <+>
-            new PresenceRoutes(presence, sess, access).routes <+>
+            new PresenceRoutes(presence, new StatusStore(xa), sess, access).routes <+>
             new RecentEmojiRoutes(new sbirds.db.RecentEmojiStore(xa), sess, access).routes <+>
             new SidebarRoutes(new SidebarStore(xa), sess, access).routes <+>
             new AgentRoutes(users, channels, chat, activity, sess, access).routes <+>

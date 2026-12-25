@@ -208,9 +208,9 @@ final class MessageRoutes(messages: MessageStore,
     )
 
   private def postMessageThreadRead(req: Request[IO], id: UUID): IO[Response[IO]] =
-    withMessage(req, id, Need.Read)((s, _, m) => {
+    withMessage(req, id, Need.Read)((s, c, m) => {
       val root = m.rootId.getOrElse(id)
-      messages.markThreadRead(root, s.user.id) *> activity.markThreadRead(s.user.id, root) *> NoContent()
+      messages.markThreadRead(c.channel.id, root, s.user.id) *> activity.markThreadRead(s.user.id, root) *> NoContent()
     })
 
   private def postMessagesBatch(req: Request[IO]): IO[Response[IO]] =

@@ -70,7 +70,8 @@ final class ChatService(channels: ChannelStore,
               r.alsoChannel.getOrElse(false),
               Json.obj(),
               "user",
-              r.attachmentIds.getOrElse(Nil)
+              r.attachmentIds.getOrElse(Nil),
+              r.quoteId
             ).flatTap(res => IO.whenA(res.isRight && s.isSession)(messages.deleteDraft(s.user.id, channelId, r.rootId)))
         }
     }
@@ -87,15 +88,22 @@ final class ChatService(channels: ChannelStore,
               alsoChannel: Boolean,
               props: Json,
               kind: String,
-              attachmentIds: List[UUID] = Nil): Res[MessageDto] = {
+              attachmentIds: List[UUID] = Nil,
+              quoteId: Option[UUID] = None): Res[MessageDto] = {
     val text = RichText.toPlain(doc)
     if RichText.isBlank(doc) && attachmentIds.isEmpty then IO.pure(Left(AppError(ErrorCode.MessageTextRequired)))
     else if attachmentIds.size > 20 then IO.pure(Left(AppError(ErrorCode.MessageTooManyAttachments)))
     else if text.length > MaxText then IO.pure(Left(AppError(ErrorCode.MessageTooLong, s"メッセージが長すぎます（${MaxText}文字まで）")))
     else
-      rootId.traverse(messages.find).map(_.flatten).flatMap { root =>
+      (
+        rootId.traverse(messages.find).map(_.flatten),
+        quoteId.traverse(messages.find).map(_.flatten)
+      ).flatMapN { (root, quote) =>
         if rootId.isDefined && !root.exists(m => m.channelId == c.id && m.deletedAt.isEmpty) then
           IO.pure(Left(AppError(ErrorCode.ReplyTargetNotFound)))
+        else if quoteId.isDefined &&
+          !quote.exists(m => m.channelId == c.id && m.deletedAt.isEmpty && m.kind != "system")
+        then IO.pure(Left(AppError(ErrorCode.QuoteTargetNotFound)))
         else {
           // 返信への返信は、そのスレッドの返信にする
           val realRoot = root.map(m => m.rootId.getOrElse(m.id))
@@ -110,7 +118,8 @@ final class ChatService(channels: ChannelStore,
               doc,
               text,
               props,
-              attachmentIds
+              attachmentIds,
+              quoteId
             ))
             v <- messages.view(m.id, author.user.id).map(_.get)
             _ <- sbirds.observe.Telemetry.span("chat.fanout")(fanout(c, author, m, doc, text)).handleErrorWith(e =>

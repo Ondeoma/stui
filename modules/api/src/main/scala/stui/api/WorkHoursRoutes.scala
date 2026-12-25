@@ -38,7 +38,9 @@ final class WorkHoursRoutes(store: WorkHoursStore, val sessions: SessionAuth, va
     authed(req)(s => store.pushPrefs(s.user.id).flatMap(Ok(_)))
 
   private def putPushPrefs(req: Request[IO]): IO[Response[IO]] =
-    authed(req)(s => body[PushPrefsDto](req)(p => store.setPushPrefs(s.user.id, p) *> Ok(p)))
+    authed(req)(s =>
+      body[PushPrefsReq](req)(p => store.setPushPrefs(s.user.id, p) *> store.pushPrefs(s.user.id).flatMap(Ok(_)))
+    )
 
   private def getUiPrefs(req: Request[IO]): IO[Response[IO]] =
     authed(req)(s => store.uiPrefs(s.user.id).flatMap(Ok(_)))

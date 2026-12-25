@@ -155,7 +155,7 @@ class WorkHoursSpec extends ApiDbSuite {
         n1 <- notifyAndCount(1)
         _ = assertEquals(n1, 1)
         // 見ている間は送らない設定: 見ている間は送らない
-        _ <- hours.setPushPrefs(user, PushPrefsDto(false))
+        _ <- hours.setPushPrefs(user, PushPrefsReq(whileViewing = Some(false)))
         n2 <- notifyAndCount(2)
         _ = assertEquals(n2, 1)
         // 見ていない（画面を離れた）: 送る

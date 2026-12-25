@@ -66,6 +66,10 @@ object Api extends sbirds.web.ApiBase {
 
   // ---------------------------------------------------------------- オンライン・入力中
 
+  /** メンバーごとの既読の位置（参加しているチャンネルだけ. root はスレッド）. */
+  def reads(channel: UUID, root: Option[UUID]): Future[List[ReaderDto]] =
+    get[List[ReaderDto]](s"/api/channels/$channel/reads" + query("rootId" -> root.map(_.toString)))
+  def myStatus(): Future[MyStatusDto] = get[MyStatusDto]("/api/me/status")
   def presence(): Future[PresenceDto] = get[PresenceDto]("/api/presence")
   def presenceActive(active: Boolean): Unit = keepalive("/api/me/presence", PresenceReq(active).asJson)
   def typing(channel: UUID, root: Option[UUID]): Unit = {

@@ -43,6 +43,7 @@ final class ChannelRoutes(channels: ChannelStore,
       putChannelMemberRole(req, id, uid)
     case req @ PATCH -> Root / "api" / "channels" / UuidVar(id) / "prefs" => patchChannelPrefs(req, id)
     case req @ POST -> Root / "api" / "channels" / UuidVar(id) / "read" => postChannelRead(req, id)
+    case req @ GET -> Root / "api" / "channels" / UuidVar(id) / "reads" => getChannelReads(req, id)
     case req @ POST -> Root / "api" / "channels" / UuidVar(id) / "unread" => postChannelUnread(req, id)
     case req @ GET -> Root / "api" / "channels" / UuidVar(id) / "mention-groups" => getChannelMentionGroups(req, id)
     case req @ GET -> Root / "api" / "channels" / UuidVar(id) / "mention-near" => getChannelMentionNear(req, id)
@@ -186,6 +187,12 @@ final class ChannelRoutes(channels: ChannelStore,
           res <- NoContent()
         } yield res
       }
+    )
+
+  /** メンバーごとの既読の位置（参加している人だけが見られる）。rootId を渡すと、そのスレッドの既読。 */
+  private def getChannelReads(req: Request[IO], id: UUID): IO[Response[IO]] =
+    withChannel(req, id, Need.Member)((_, _) =>
+      channels.reads(id, param(req, "rootId").flatMap(uuidOpt)).flatMap(Ok(_))
     )
 
   private def postChannelUnread(req: Request[IO], id: UUID): IO[Response[IO]] =

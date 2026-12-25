@@ -62,9 +62,13 @@ stui はチームのためのコミュニケーションツールです（チャ
 - `voice_member(conn_id, channel_id, user_id unique, muted, deafened, sharing, joined_at, seen_at)` … ボイスチャンネルにいる人（画面のタブごとの接続。1人1か所）
 - `voice_signal(id, to_user, to_conn, from_conn, data, at)` … WebRTC の取り決めの受け渡し（1分で消す）
 - `channel_member(channel_id, user_id, role, notify, muted, favorite, hidden, last_read_seq)` … 未読は `message.seq > last_read_seq` の数
+- `read_mark(channel_id, root_id, user_id, seq, at)` … ほかの人に見せる既読の位置（`root_id` があればスレッド）。本人の未読の数とは分け、「未読に戻す」では戻さない。
+  人数は画面が `seq` と比べて数える。各ノードは `at` の新しい行を読んで SSE の `read` で配る
+- `user_status(user_id, mode, mode_until, emoji, message, message_until)` … 自分で決めるステータス（`mode`: `auto`・`dnd`・`offline`。期限を過ぎたら無いものとして読む）
 - `channel_bookmark(channel_id, title, url, emoji, position)` … ヘッダーに並べるリンク
 - `message(id, seq, channel_id, root_id, also_channel, author_id, kind, via, body jsonb, body_text, props jsonb, reply_count, last_reply_at,
-          pinned_at, created_at, edited_at, deleted_at)`
+          pinned_at, created_at, edited_at, deleted_at, quote_id)`
+  - `quote_id` は引用したメッセージ（同じチャンネルのものだけ）。
   - `seq` は全体の通し番号（並び順・未読・画面の差分）。`root_id` があればスレッドの返信（`also_channel` ならチャンネルにも出す）。
   - `kind`: `user`・`system`（参加・退出・トピックの変更・ピン留め）・`bot`。`props` に会議（`meeting`）・Webhook の表示名（`username`・`iconUrl`）など。
   - 削除は `deleted_at`（返信が残っていれば「削除されました」として一覧に残す）。

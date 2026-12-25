@@ -341,8 +341,12 @@ final class ChannelStore(xa: Transactor[IO]) extends TxStore(xa) {
   /** 既読の位置を進める（戻さない）。 */
   def markRead(channelId: UUID, userId: UUID, seq: Long): IO[Unit] = tx(
     sql"""update channel_member set last_read_seq = greatest(last_read_seq, $seq)
-          where channel_id = $channelId and user_id = $userId""".update.run.void
+          where channel_id = $channelId and user_id = $userId""".update.run *>
+      ReadMarks.put(channelId, None, userId, seq)
   )
+
+  /** メンバーと、ほかの人に見せる既読の位置（rootId はスレッド）。 */
+  def reads(channelId: UUID, rootId: Option[UUID]): IO[List[ReaderDto]] = tx(ReadMarks.list(channelId, rootId))
 
   /** 未読に戻す（seq より前まで読んだことにする）。 */
   def markUnread(channelId: UUID, userId: UUID, seq: Long): IO[Unit] = tx(

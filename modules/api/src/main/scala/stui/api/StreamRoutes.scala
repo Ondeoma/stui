@@ -11,7 +11,7 @@ import io.circe.syntax.*
 import org.http4s.*
 import stui.core.*
 import stui.db.*
-import stui.shared.{EventKind, TypingDto}
+import stui.shared.{EventKind, ReadMarkDto, TypingDto}
 
 import java.util.UUID
 
@@ -39,6 +39,10 @@ enum FeedItem {
   /** 入力中（チャンネルの顔ぶれを接続の側で見て、本人以外へ送る）。 */
   case Typing(
     typing: TypingDto)
+
+  /** 既読が進んだ（参加している人へ送る）。 */
+  case Read(
+    mark: ReadMarkDto)
 }
 
 final class StreamRoutes(feed: EventFeed,
@@ -100,6 +104,8 @@ final class StreamRoutes(feed: EventFeed,
                           Sse.event("typing", t.asJson)
                         )
                       )
+                    case FeedItem.Read(r) =>
+                      member.get.map(ms => Option.when(ms.contains(r.channelId))(Sse.event("read", r.asJson)))
                   }
                   val recent = Stream.evalSeq(voice.recentSignals(15, Some(s.user.id)).handleError(_ => Nil))
                     .map(r => signal(VoiceSignals.json(r)))

@@ -106,10 +106,15 @@ final class McpRoutes(api: HttpRoutes[IO],
     val reacts = c.downField("reactions").as[List[Json]].getOrElse(Nil).map(r =>
       s"${s(r, "emoji")}${r.hcursor.downField("users").as[List[Json]].map(_.size).getOrElse(0)}"
     )
+    val quote = c.downField("quote").focus.filter(!_.isNull).map(q =>
+      if q.hcursor.get[Boolean]("deleted").contains(true) then "引用: （削除されました）"
+      else s"引用: ${s(q, "name")}「${s(q, "text")}」（id=${s(q, "id")}）"
+    )
     List(
       Some(s"[${s(m, "createdAt").take(16).replace('T', ' ')}] $name: ${
           if c.get[Boolean]("deleted").contains(true) then "（削除されました）" else plain(m)
         }"),
+      quote,
       Option.when(files.nonEmpty)(s"添付: ${files.mkString(", ")}"),
       Option.when(reacts.nonEmpty)(reacts.mkString(" ")),
       Option.when(replies > 0)(s"返信 $replies 件"),
@@ -204,14 +209,15 @@ final class McpRoutes(api: HttpRoutes[IO],
     },
     Tool(
       "post_message",
-      "チャンネル・DM に投稿する（Markdown）。threadId を付けるとスレッドに返信する。channel は名前・#名前・@ユーザー名（DM。カンマ区切りでグループ DM）・ID。" +
+      "チャンネル・DM に投稿する（Markdown）。threadId を付けるとスレッドに返信する。quoteId を付けるとそのメッセージを引用する。channel は名前・#名前・@ユーザー名（DM。カンマ区切りでグループ DM）・ID。" +
         "ファイルを付けるときは、先に upload_file で上げて attachmentIds に入れる（ファイルだけなら text は省ける）。",
       schema(
         List("channel"),
         "channel" -> str("チャンネル"),
         "text" -> str("本文（Markdown。attachmentIds が無ければ必須）"),
         "attachmentIds" -> strs("付けるファイルの file_id（upload_file で受け取ったもの）"),
-        "threadId" -> str("返信するスレッドの親メッセージ ID")
+        "threadId" -> str("返信するスレッドの親メッセージ ID"),
+        "quoteId" -> str("引用するメッセージの ID（同じチャンネルのもの）")
       ),
       readOnly = false
     ) {
@@ -228,7 +234,8 @@ final class McpRoutes(api: HttpRoutes[IO],
                 Some(Json.obj(
                   "body" -> t.asJson,
                   "rootId" -> opt(a, "threadId").filter(_.nonEmpty).asJson,
-                  "attachmentIds" -> files.asJson
+                  "attachmentIds" -> files.asJson,
+                  "quoteId" -> opt(a, "quoteId").filter(_.nonEmpty).asJson
                 ))
               )
                 .map(_.map(m => s"投稿しました: $base/m/${s(m, "id")}"))

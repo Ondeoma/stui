@@ -10,9 +10,10 @@ import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.util.{Failure, Success}
 
 // メッセージの入力欄（WYSIWYG）. Enter で送信・Shift+Enter で改行（個人設定で逆にできる. Keys.enterSends）. 添付・絵文字・会議・送信の予約.
+// quote は引用するメッセージ（親の画面が入れる. 送ると空にする. 下書きには残さない）.
 // 入力中の内容は少し間を置いてサーバーに下書きとして保存する（チャンネル＋スレッドごと. 送ると消える）.
 case class Props(channelId: UUID, rootId: Option[UUID] = None, placeholder: String = "", onSent: MessageDto => Unit = _ => (),
-                 onEditLast: () => Unit = () => ())
+                 onEditLast: () => Unit = () => (), quote: RV[Option[QuoteDto]] = RV(None))
 
 case class State(act: ActionState,
                  editor: RV[Option[EditorHandle]] = RV(None),
@@ -27,9 +28,12 @@ case class State(act: ActionState,
 
 def initState() = State(useAction())
 
-def mounted(s: State, props: Props): Unit =
+def mounted(s: State, props: Props): Unit = {
   // 下書きを読んでから入力欄を出す（読めなくても空の入力欄は出す）
   Api.draft(props.channelId, props.rootId).onComplete(r => s.draft := Some(r.toOption.flatten.map(_.body)))
+  // 引用を選んだら、すぐ書けるようにする
+  watch(props.quote, false)((_, q) => if (q.isDefined) s.editor.v.foreach(_.focus()))
+}
 
 def unmounted(s: State, props: Props): Unit = flush(s, props)
 
@@ -71,8 +75,9 @@ def send(s: State, props: Props): Unit = s.editor.v.foreach { ed =>
     s.pending := None
     val body = Editor.fromJs(ed.getJSON())
     Toasts.report(s.act.run(Api.postMessage(props.channelId,
-      PostMessageReq(body, props.rootId, Option.when(s.also.v)(true), Option.when(s.files.v.nonEmpty)(s.files.v.map(_.id)))))) { m =>
+      PostMessageReq(body, props.rootId, Option.when(s.also.v)(true), Option.when(s.files.v.nonEmpty)(s.files.v.map(_.id)), props.quote.v.map(_.id))))) { m =>
       reset(s)
+      props.quote := None
       Presence.sent(props.channelId, props.rootId)
       props.onSent(m)
       Store.changed()
@@ -91,8 +96,9 @@ def meeting(s: State, props: Props): Unit =
     case Failure(e) => Toasts.error(e)
   }
 
-def openSchedule(s: State): Unit = s.editor.v.foreach { ed =>
+def openSchedule(s: State, props: Props): Unit = s.editor.v.foreach { ed =>
   if (ed.isEmpty()) Toasts.show("先にメッセージを入力してください", error = true)
+  else if (props.quote.v.isDefined) Toasts.show("引用は、予約した投稿には付けられません（「×」で引用を外してください）", error = true)
   else s.schedule := Some(Editor.fromJs(ed.getJSON()))
 }
 
@@ -128,6 +134,7 @@ def channelLabel(props: Props): String = Store.channel(props.channelId).map(c =>
   <div class="composer">
     <div class="typing" aria-live="polite">{{ typingNow(props) }}</div>
     <div v-for="d in s.draft.mapC(_.toList)" :class="boxClass(s)">
+      <div v-for="q in props.quote.mapC(_.toList)" :key="q.id.toString" class="quoting"><QuoteBox :q="q" :onClear="Some(() => props.quote := None)" /></div>
       <RichEditor :placeholder="props.placeholder" :content="d" :channelId="Some(props.channelId)" :rootId="props.rootId" :enterSubmit="true"
         :upload="Some(upload(s, props))" :onArrowUp="Some(props.onEditLast)"
         :onReady="h => s.editor := Some(h)" :onSubmit="_ => send(s, props)" :onChange="j => changed(s, props, j)" />
@@ -143,7 +150,7 @@ def channelLabel(props: Props): String = Store.channel(props.channelId).map(c =>
         <label v-if="isThread(props)" class="also" :title='channelLabel(props) + " にも送信"'><input type="checkbox" v-model="s.also"><span class="also-t">{{ channelLabel(props) }} にも送信</span></label>
         <span class="grow"></span>
         <span v-if="!isThread(props)" class="hint">{{ hint }}</span>
-        <button class="ghost tb" title="送信を予約（定期メッセージ）" @click="openSchedule(s)">⏱</button>
+        <button class="ghost tb" title="送信を予約（定期メッセージ）" @click="openSchedule(s, props)">⏱</button>
         <button :class="sendClass(s)" title="送信" :disabled="s.act.busy" @click="send(s, props)">➤</button>
       </div>
     </div>
@@ -160,6 +167,7 @@ def channelLabel(props: Props): String = Store.channel(props.channelId).map(c =>
 .typing:empty { display: none; }
 .box { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
 .box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-weak); }
+.quoting { padding: .35rem .5rem 0; }
 .files { display: flex; flex-wrap: wrap; gap: .35rem; padding: .3rem .6rem; }
 .chip { display: inline-flex; gap: .3rem; align-items: center; border: 1px solid var(--line); border-radius: 999px; padding: .1rem .55rem; font-size: .82rem;
   background: var(--card); }

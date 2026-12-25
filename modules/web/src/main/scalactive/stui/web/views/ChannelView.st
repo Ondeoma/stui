@@ -37,6 +37,7 @@ case class State(channel: RV[Option[ChannelDto]] = RV(None),
                  addBookmark: RV[Boolean] = RV(false),
                  bmTitle: RV[String] = RV(""),
                  bmUrl: RV[String] = RV(""),
+                 quote: RV[Option[QuoteDto]] = RV(None),
                  atBottom: RV[Boolean] = RV(true),
                  scroller: ElementRef[dom.HTMLElement] = ElementRef(),
                  layout: ElementRef[dom.HTMLElement] = ElementRef(),
@@ -55,15 +56,10 @@ def mounted(s: State, props: Props): Unit = {
   if (props.threadRoot.isDefined) { s.pane := "thread"; s.threadHighlight := target }
   loadChannel(s, props)
   target.filter(_ => props.threadRoot.isEmpty) match {
-    case Some(m) =>
-      Api.message(m).flatMap(x => Api.messages(props.channelId, around = Some(x.seq))).onComplete {
-        case scala.util.Success(p) =>
-          setPage(s, p); s.highlight := Some(m)
-          Reveal(s"msg-$m")
-        case scala.util.Failure(_) => loadLatest(s, props)
-      }
+    case Some(m) => loadAround(s, props, m)(_ => loadLatest(s, props))
     case None => loadLatest(s, props)
   }
+  Reads.open(props.channelId)
   Api.bookmarks(props.channelId).foreach(s.bookmarks := _)
   watch(Store.events, false)((_, ev) => onEvents(s, props, ev._2))
   // タブに戻ったら既読にする（画面を離れると自動で外れる）
@@ -73,7 +69,32 @@ def mounted(s: State, props: Props): Unit = {
   ()
 }
 
+/** メッセージの前後を読み、目立たせて見せる. */
+def loadAround(s: State, props: Props, id: UUID)(failed: Throwable => Unit): Unit =
+  Api.message(id).flatMap(x => Api.messages(props.channelId, around = Some(x.seq))).onComplete {
+    case scala.util.Success(p) => setPage(s, p); reveal(s, id)
+    case scala.util.Failure(e) => failed(e)
+  }
+
+def reveal(s: State, id: UUID): Unit = { s.highlight := Some(id); Reveal(s"msg-$id") }
+
+/** 引用の元へ飛ぶ. チャンネルに出ているものは一覧で（無ければ前後を読む）、スレッドだけの返信はスレッドを開いて見せる. */
+def openQuote(s: State, props: Props, q: QuoteDto): Unit =
+  if (q.rootId.isEmpty || q.alsoChannel) {
+    // スマホの幅・ホームではスレッドが会話を隠しているので、閉じてから見せる
+    if (s.pane.v.nonEmpty && (props.embedded || dom.window.matchMedia("(max-width: 900px)").matches)) closePane(s, props)
+    if (s.list.v.exists(_.id == q.id)) reveal(s, q.id) else loadAround(s, props, q.id)(Toasts.error)
+  } else q.rootId.foreach { r =>
+    // 同じスレッドを開いていても、開き直して見せる
+    s.thread := None
+    s.threadHighlight := Some(q.id)
+    s.thread := Some(r)
+    s.pane := "thread"
+    if (!props.embedded) dom.window.history.replaceState(null, "", Paths.thread(props.channelId, r))
+  }
+
 def unmounted(s: State, props: Props): Unit = {
+  Reads.close(props.channelId)
   s.readTimer.v.foreach(dom.window.clearTimeout)
   // ホームで別の会話に切り替えたときは、先に次のチャンネルが表示中になっていることがある
   if (Store.viewingId.contains(props.channelId)) Store.view(None)
@@ -158,6 +179,7 @@ def onEvents(s: State, props: Props, evs: List[ChatEventDto]): Unit = {
   if (mine.nonEmpty) {
     if (mine.exists(e => e.kind == EventKind.ChannelUpdated || e.kind == EventKind.MemberJoined || e.kind == EventKind.MemberLeft)) {
       loadChannel(s, props)
+      Reads.reload(Some(props.channelId))
       if (s.pane.v == "members") loadMembers(s, props)
     }
     if (mine.exists(_.kind == EventKind.BookmarkChanged)) Api.bookmarks(props.channelId).foreach(s.bookmarks := _)
@@ -225,7 +247,7 @@ def loadPins(s: State, props: Props): Unit = Api.pins(props.channelId).foreach(s
 def loadMembers(s: State, props: Props): Unit = Api.members(props.channelId).foreach(s.members := _)
 
 def join(s: State, props: Props): Unit = Toasts.report(Api.join(props.channelId)) { c =>
-  s.channel := Some(c); Store.replace(c); Store.view(Some(props.channelId))
+  s.channel := Some(c); Store.replace(c); Store.view(Some(props.channelId)); Reads.reload(Some(props.channelId))
 }
 
 def favorite(s: State, props: Props): Unit = s.channel.v.foreach { c =>
@@ -358,12 +380,13 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
           <div v-if="r.newLine" class="new-line"><span>新着</span></div>
           <MessageItem :m="r.m" :compact="r.compact" :canPost="r.canPost" :canManage="r.canManage" :highlight="r.hl"
             :editing="r.editing" :onEdit="e => s.editing := e" :onReply="m => openThread(s, props, m)" :onChanged="m => replace(s, m)"
+            :onQuote="Some(m => s.quote := Some(Quotes.of(m)))" :onOpenQuote="q => openQuote(s, props, q)"
             :onRemoved="id => removed(s, id)" />
         </template>
         <div v-if="s.hasNewer" class="center pad"><button class="small" @click="loadLatest(s, props)">最新のメッセージへ</button></div>
       </div>
       <div v-if="showJump(s)" class="jump"><button class="small" @click="scrollBottom(s)">↓ 最新へ</button></div>
-      <Composer v-if="canPost(s)" :channelId="props.channelId" :placeholder="placeholder(s).v" :onSent="m => sent(s, props, m)" :onEditLast="() => editLast(s)" />
+      <Composer v-if="canPost(s)" :channelId="props.channelId" :placeholder="placeholder(s).v" :onSent="m => sent(s, props, m)" :onEditLast="() => editLast(s)" :quote="s.quote" />
       <div v-if="s.channel.mapC(_.exists(c => !c.member))" class="joinbar">
         <span class="muted">このチャンネルを見ています（参加していません）</span>
         <button class="primary" @click="join(s, props)">参加する</button>
@@ -374,7 +397,8 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
     <aside v-if='s.pane.mapC(_ == "thread")' class="pane">
       <div class="resizer" title="ドラッグで幅を変える（ダブルクリックで元の幅）" @pointerdown="resizer(s, event)" @dblclick="resetPane(s)"></div>
       <ThreadPane v-for="r in s.thread.mapC(_.toList)" :key="r.toString" :rootId="r" :channelId="props.channelId" :highlight="s.threadHighlight.v"
-        :canPost="canPost(s).v" :canManage="canManage(s).v" :onClose="_ => closePane(s, props)" />
+        :canPost="canPost(s).v" :canManage="canManage(s).v" :onClose="_ => closePane(s, props)"
+        :onOpenQuote="q => openQuote(s, props, q)" />
     </aside>
     <aside v-if='s.pane.mapC(_ == "pins")' class="pane">
       <div class="resizer" title="ドラッグで幅を変える（ダブルクリックで元の幅）" @pointerdown="resizer(s, event)" @dblclick="resetPane(s)"></div>
@@ -383,7 +407,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
         <p v-if="s.pins.mapC(_.isEmpty)" class="muted pad">ピン留めしたメッセージはありません。メッセージの「⋯」→「ピン留め」で追加できます。</p>
         <div v-for="m in s.pins" :key="m.id" class="pin-item">
           <MessageItem :m="m" :canPost="canPost(s).v" :canManage="canManage(s).v" :onReply="x => openThread(s, props, x)"
-            :onChanged="_ => loadPins(s, props)" :onRemoved="_ => loadPins(s, props)" />
+            :onOpenQuote="q => openQuote(s, props, q)" :onChanged="_ => loadPins(s, props)" :onRemoved="_ => loadPins(s, props)" />
         </div>
       </div>
     </aside>
@@ -398,7 +422,7 @@ def meetings = Store.config.mapC(_.exists(_.meetings))
       <div class="pbody">
         <button v-if="memberNotDm(s)" class="small add-m" @click='openSettings(s, "members")'>＋ メンバーを追加</button>
         <div v-for="m in s.members" :key="m.user.id" class="member" @click="openMember(m.user)">
-          <UserAvatar :user="Some(m.user)" :size="28" /><span class="grow">{{ m.user.name }}</span>
+          <UserAvatar :user="Some(m.user)" :size="28" /><span class="grow mname">{{ m.user.name }} <StatusMark :userId="m.user.id" :full="true" /></span>
           <span v-if="m.user.bot" class="muted small">APP</span>
           <span v-if='m.role == "admin"' class="muted small">管理者</span>
         </div>
@@ -456,6 +480,7 @@ h1 { font-size: 1.05rem; margin: 0; white-space: nowrap; overflow: hidden; text-
 .pin-item { border-bottom: 1px solid var(--line); }
 .member { display: flex; align-items: center; gap: .6rem; padding: .4rem 1rem; cursor: pointer; }
 .member:hover { background: var(--hover); }
+.mname { display: flex; gap: .4rem; align-items: baseline; min-width: 0; }
 .add-m { margin: .3rem 1rem .6rem; }
 /* ホームの右側: スレッド・ピン留め・メンバーは会話に重ねて出す（幅が足りないため） */
 .embedded.with-pane .chan { display: none; }

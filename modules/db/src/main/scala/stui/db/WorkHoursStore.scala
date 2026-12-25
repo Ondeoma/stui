@@ -79,12 +79,15 @@ final class WorkHoursStore(xa: Transactor[IO]) extends TxStore(xa) {
   // ---------------------------------------------------------------- 画面を見ている間
 
   def pushPrefs(userId: UUID): IO[PushPrefsDto] =
-    tx(sql"select while_viewing from push_presence where user_id = $userId".query[Boolean].option)
-      .map(v => PushPrefsDto(v.getOrElse(true)))
+    tx(sql"select while_viewing, mail_offline from push_presence where user_id = $userId".query[PushPrefsDto].option)
+      .map(_.getOrElse(PushPrefsDto(true)))
 
-  def setPushPrefs(userId: UUID, p: PushPrefsDto): IO[Unit] = tx(
-    sql"""insert into push_presence (user_id, while_viewing) values ($userId, ${p.whileViewing})
-          on conflict (user_id) do update set while_viewing = excluded.while_viewing""".update.run.void
+  /** 入れた項目だけ変える. */
+  def setPushPrefs(userId: UUID, p: PushPrefsReq): IO[Unit] = tx(
+    sql"""insert into push_presence (user_id, while_viewing, mail_offline)
+          values ($userId, coalesce(${p.whileViewing}, true), coalesce(${p.mailOffline}, false))
+          on conflict (user_id) do update set while_viewing = coalesce(${p.whileViewing}, push_presence.while_viewing),
+            mail_offline = coalesce(${p.mailOffline}, push_presence.mail_offline)""".update.run.void
   )
 
   // ---------------------------------------------------------------- 画面の個人設定
@@ -112,9 +115,13 @@ final class WorkHoursStore(xa: Transactor[IO]) extends TxStore(xa) {
           on conflict (user_id) do update set viewing_until = excluded.viewing_until""".update.run.void
   )
 
-  /** 今プッシュ通知を控えるか（画面を見ている間は送らない設定で、いま見ている）. */
+  /** 今プッシュ通知を控えるか（通知をミュートしているか、画面を見ている間は送らない設定で、いま見ている）. */
   def quietNow(userId: UUID): IO[Boolean] = tx(
-    sql"""select exists (select 1 from push_presence where user_id = $userId
-          and not while_viewing and viewing_until > now())""".query[Boolean].unique
+    (fr"""select exists (select 1 from push_presence where user_id = $userId
+          and not while_viewing and viewing_until > now()) or""" ++ StatusStore.muted(userId)).query[Boolean].unique
   )
+
+  /** 今、通知をミュートしているか. */
+  def mutedNow(userId: UUID): IO[Boolean] =
+    tx((fr"select" ++ StatusStore.muted(userId)).query[Boolean].unique)
 }

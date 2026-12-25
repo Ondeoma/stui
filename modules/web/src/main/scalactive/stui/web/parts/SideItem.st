@@ -17,6 +17,7 @@ def hint(props: Props): String = Store.original(props.c).fold(Store.title(props.
   <span v-if="isDm(props)" class="ic"><UserAvatar :user="props.c.dmUsers.headOption" :size="18" :dot="props.c.dmUsers.size == 1" /></span>
   <span v-else :class='if (props.c.color.nonEmpty) "ic tint cl-" + props.c.color else "ic"'>{{ Store.icon(props.c) }}</span>
   <span class="name" :title="hint(props)">{{ Store.title(props.c) }}</span>
+  <StatusMark v-for="u in (if (isDm(props)) props.c.dmUsers.take(1) else Nil)" :key="u.id" :userId="u.id" />
   <span v-if="props.c.dmUsers.exists(_.bot)" class="app">APP</span>
   <span v-if="props.c.mentions > 0" class="badge">{{ mentions(props) }}</span>
   <button class="more" title="メニュー（URL のコピー・表示名と色・並べ替え）" @click="props.onMenu(event)">⋯</button>

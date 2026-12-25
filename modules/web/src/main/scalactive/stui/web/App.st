@@ -51,6 +51,7 @@ def mounted(s: State): Unit = {
     val st = dom.document.createElement("style")
     st.textContent = s""".rich .mention[data-user-id="${me.id}"] { background: rgba(250, 204, 21, .4); color: inherit; }"""
     dom.document.head.appendChild(st)
+    MyStatus.start()
     Store.loadSidebar()
     Store.loadChannels().onComplete { _ =>
       Store.poll()
@@ -90,7 +91,7 @@ def openHelp(tab: String): Unit = Store.dialog := "help:" + tab
 def logout(): Unit = Api.logout().onComplete(r => dom.window.location.href = r.getOrElse("/"))
 
 def userName = Store.me.mapC(_.map(_.name).getOrElse(""))
-def meBrief = Store.me.mapC(_.map(m => Person(m.id.toString, m.name, m.avatarUrl)))
+def meBrief = Store.me.mapC(_.map(m => UserBrief(m.id, m.name, m.avatarUrl, false)))
 def unreadLabel = Store.unread.mapC(u => if (u.unread > 99) "99+" else u.unread.toString)
 def hasUnread = Store.unread.mapC(_.unread > 0)
 def loggedIn = Store.me.mapC(_.isDefined)
@@ -122,9 +123,10 @@ def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
         </RouterLink>
         <AppSwitcher />
         <div class="me">
-          <button class="ghost me-btn" @click="s.menu := !s.menu.v"><Avatar :user="meBrief.v" :size="26" /><span class="hide-sp">{{ userName }}</span> ▾</button>
+          <button class="ghost me-btn" @click="s.menu := !s.menu.v"><UserAvatar :user="meBrief.v" :size="26" /><span class="hide-sp">{{ userName }}</span> ▾</button>
           <div v-if="s.menu" class="menu-bg" @click="s.menu := false"></div>
           <div v-if="s.menu" class="menu" @click="s.menu := false">
+            <StatusMenu :onDone="(_: Unit) => s.menu := false" />
             <RouterLink to="/settings">個人設定・連携・APIキー</RouterLink>
             <RouterLink to="/reminders">リマインダー・定期メッセージ</RouterLink>
             <RouterLink v-if="Store.isAdmin" to="/admin">管理</RouterLink>
@@ -144,6 +146,7 @@ def openVoice(): Unit = Voice.channel.v.foreach(Store.openChannel)
   <NewDmDialog v-if='Store.dialog.mapC(_ == "dm")' />
   <ChannelMenu v-for="m in Store.channelMenu.mapC(_.toList)" :key="m.channel.id.toString" :menu="m" />
   <HelpDialog v-if='Store.dialog.mapC(_.startsWith("help:"))' />
+  <StatusDialog v-if="MyStatus.editing" :onClose="(_: Unit) => MyStatus.editing := false" />
   <DialogHost />
   <ToastHost />
 </template>

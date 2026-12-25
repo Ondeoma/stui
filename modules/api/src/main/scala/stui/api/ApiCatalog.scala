@@ -10,8 +10,12 @@ object ApiCatalog {
     Endpoint("PUT", "/api/me/notify-prefs", "通知のメール設定を変える [{kind, email}]"),
     Endpoint("GET", "/api/me/work-hours", "自分の営業時間（営業時間外のプッシュ通知は溜めて、営業時間に入ったら送る）"),
     Endpoint("PUT", "/api/me/work-hours", "営業時間を変える {enabled, days: [{day: 1（月）〜7（日）, start: HH:mm, end: HH:mm}]}"),
-    Endpoint("GET", "/api/me/push-prefs", "プッシュ通知の設定 {whileViewing: 画面を見ている間も送るか}"),
-    Endpoint("PUT", "/api/me/push-prefs", "プッシュ通知の設定を変える {whileViewing}"),
+    Endpoint(
+      "GET",
+      "/api/me/push-prefs",
+      "画面の外への通知の設定 {whileViewing: 画面を見ている間もプッシュ通知を送るか, mailOffline: 画面を開いている間はメールを送らないか}"
+    ),
+    Endpoint("PUT", "/api/me/push-prefs", "画面の外への通知の設定を変える {whileViewing?, mailOffline?}（入れた項目だけ変える）"),
     Endpoint(
       "GET",
       "/api/me/ui-prefs",
@@ -19,7 +23,17 @@ object ApiCatalog {
     ),
     Endpoint("PUT", "/api/me/ui-prefs", "画面の個人設定を変える {enterSends?, badgeMode?, tabs?, timeFormat?}（入れた項目だけ変える）"),
     Endpoint("POST", "/api/me/viewing", "画面を見ているかを知らせる {viewing}（見ている間は30秒ごと）"),
-    Endpoint("GET", "/api/presence", "オンラインの人 {online, away}（away はしばらく画面を操作していない人. SSE の presence でも届く）"),
+    Endpoint(
+      "GET",
+      "/api/presence",
+      "オンラインの人 {online, away, dnd, statuses}（away はしばらく画面を操作していない人、dnd は通知をミュートしている人. SSE の presence でも届く）"
+    ),
+    Endpoint("GET", "/api/me/status", "自分のステータス {mode: auto|dnd|offline, modeUntil, emoji, text, textUntil}"),
+    Endpoint(
+      "PUT",
+      "/api/me/status",
+      "自分のステータスを決める {mode?: auto（自動）|dnd（通知をミュート）|offline（オフラインに見せる）, modeUntil?, emoji?, text?, textUntil?}（全体を置き換える. 省いた項目は、自動・ひとことなし）"
+    ),
     Endpoint("POST", "/api/me/presence", "画面の操作の有無を知らせる {active}（ログインした画面だけ）"),
     Endpoint("POST", "/api/channels/{id}/typing", "入力中を知らせる {rootId?}（入力している間は 3 秒ごと. 投稿できるチャンネルだけ. SSE の typing で届く）"),
     Endpoint("GET", "/api/users?q=", "ユーザーを探す"),
@@ -47,12 +61,17 @@ object ApiCatalog {
       "自分の設定 {favorite?, muted?, notifyLevel?: default|all|mention|none, hidden?, nickname?, color?}（nickname は自分だけの表示名、color は自分だけのカラーラベル. 空で外す）"
     ),
     Endpoint("POST", "/api/channels/{channelId}/read", "既読にする {seq}（0 なら最新まで）"),
+    Endpoint(
+      "GET",
+      "/api/channels/{channelId}/reads?rootId=",
+      "メンバーごとの既読の位置 [{user, joinedAt, seq}]（seq 以下のメッセージを読んだ. rootId はスレッド. 進むと SSE の read で届く）"
+    ),
     Endpoint("POST", "/api/channels/{channelId}/unread", "そのメッセージから未読に戻す {seq}"),
     Endpoint("GET", "/api/channels/{channelId}/messages?before=&after=&around=&limit=", "メッセージ（seq で前後をたどる）"),
     Endpoint(
       "POST",
       "/api/channels/{channelId}/messages",
-      "投稿する {body: Tiptap の文書 または Markdown の文字列, rootId?, alsoChannel?, attachmentIds?}"
+      "投稿する {body: Tiptap の文書 または Markdown の文字列, rootId?, alsoChannel?, attachmentIds?, quoteId?: 引用するメッセージ（同じチャンネルのもの）}"
     ),
     Endpoint("POST", "/api/channels/{channelId}/files", "ファイルを添付する（multipart/form-data の file。投稿の attachmentIds に入れる）"),
     Endpoint("GET", "/api/channels/{channelId}/pins", "ピン留めしたメッセージ"),

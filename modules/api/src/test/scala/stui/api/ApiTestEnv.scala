@@ -85,7 +85,7 @@ final class ApiTestEnv(xa: doobie.Transactor[IO],
       ).routes <+>
       new MessageRoutes(messages, channels, activity, chat, blobs, sess, access, api).routes <+>
       new NotificationRoutes(activity, sess, access).routes <+>
-      new PresenceRoutes(presence, sess, access).routes
+      new PresenceRoutes(presence, new StatusStore(xa), sess, access).routes
   val app: HttpApp[IO] =
     (rest <+> new McpRoutes(
       rest,

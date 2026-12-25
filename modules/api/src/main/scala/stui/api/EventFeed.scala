@@ -23,7 +23,7 @@ final class EventFeed private (messages: MessageStore, activity: ActivityStore, 
   private def publish(item: FeedItem): IO[Unit] = item match {
     case FeedItem.Notified(u) => hub.publishTo(u, item)
     case FeedItem.Signal(u, _) => hub.publishTo(u, item)
-    case _: FeedItem.Changed | _: FeedItem.Presence | _: FeedItem.Typing => hub.publish(item)
+    case _: FeedItem.Changed | _: FeedItem.Presence | _: FeedItem.Typing | _: FeedItem.Read => hub.publish(item)
   }
 
   def loop: IO[Nothing] =
@@ -63,14 +63,21 @@ final class EventFeed private (messages: MessageStore, activity: ActivityStore, 
   }
 
   /**
-   * オンラインと入力中の印を配る（ノードどうしの連絡は DB の表で行う）。
+   * オンライン・入力中・既読の印を配る（ノードどうしの連絡は DB の表で行う）。
    *  - 0.5 秒ごと: 最近 TypingSeconds 秒の入力中の印を読み、新しいもの（同じ人・チャンネル・スレッドで時刻が進んだもの）を配る。
+   *    既読が進んだ印も同じように読み、位置が進んだものを配る。
    *  - 20 秒ごと: このノードに SSE でつないでいる人の印を延ばす。
    *  - 10 秒ごと: オンラインの人を読み、前と変わっていれば全員に配る。
    *  - 10 分ごと: 古い印を消す。
    */
   def presenceLoop(store: PresenceStore): IO[Nothing] = {
     type Key = (UUID, UUID, Option[UUID])
+    def reads(seen: Map[Key, Long]): IO[Map[Key, Long]] =
+      store.readsWithin(PresenceFeed.TypingSeconds).flatMap { rows =>
+        val now = rows.map(r => (r.userId, r.channelId, r.rootId) -> r.seq).toMap
+        rows.filterNot(r => seen.get((r.userId, r.channelId, r.rootId)).contains(r.seq))
+          .traverse_(r => publish(FeedItem.Read(r))).as(now)
+      }
     def typing(seen: Map[Key, java.time.Instant]): IO[Map[Key, java.time.Instant]] =
       store.typingWithin(PresenceFeed.TypingSeconds).flatMap { rows =>
         val fresh = rows.filter(r => seen.get((r.userId, r.channelId, r.rootId)).forall(_.isBefore(r.at)))
@@ -78,22 +85,33 @@ final class EventFeed private (messages: MessageStore, activity: ActivityStore, 
           .as(rows.map(r => (r.userId, r.channelId, r.rootId) -> r.at).toMap)
       }
     def online(last: Option[PresenceDto]): IO[Option[PresenceDto]] =
-      store.online(PresenceFeed.OnlineSeconds).flatMap { rows =>
-        val now = PresenceDto(rows.collect { case (u, true) => u }, rows.collect { case (u, false) => u })
+      store.snapshot(PresenceFeed.OnlineSeconds).flatMap { now =>
         publish(FeedItem.Presence(now.asJson.noSpaces)).whenA(!last.contains(now)).as(Some(now))
       }
-    def go(tick: Long, seen: Map[Key, java.time.Instant], last: Option[PresenceDto]): IO[Nothing] =
+    def go(tick: Long,
+           seen: Map[Key, java.time.Instant],
+           read: Map[Key, Long],
+           last: Option[PresenceDto]): IO[Nothing] =
       IO.sleep(500.millis) *>
         {
           val touch = hub.users.flatMap(us => store.touch(us.toList)).whenA(tick % 40 == 0)
           val purge = store.purge.whenA(tick % 1200 == 600)
-          (touch *> purge *> typing(seen), if tick % 20 == 0 then online(last) else IO.pure(last)).tupled
+          (touch *> purge *> typing(seen), reads(read), if tick % 20 == 0 then online(last) else IO.pure(last)).tupled
         }.handleErrorWith(e =>
-          sbirds.observe.Log.report(ErrorCode.PresenceFeedFailed, e.toString, e).as((seen, last))
-        ).flatMap((s, l) => go(tick + 1, s, l))
-    // 起動前の入力中の印は配らない
-    store.typingWithin(PresenceFeed.TypingSeconds).handleError(_ => Nil)
-      .flatMap(rows => go(0L, rows.map(r => (r.userId, r.channelId, r.rootId) -> r.at).toMap, None))
+          sbirds.observe.Log.report(ErrorCode.PresenceFeedFailed, e.toString, e).as((seen, read, last))
+        ).flatMap((s, r, l) => go(tick + 1, s, r, l))
+    // 起動前の入力中・既読の印は配らない
+    (
+      store.typingWithin(PresenceFeed.TypingSeconds).handleError(_ => Nil),
+      store.readsWithin(PresenceFeed.TypingSeconds).handleError(_ => Nil)
+    ).flatMapN((ts, rs) =>
+      go(
+        0L,
+        ts.map(r => (r.userId, r.channelId, r.rootId) -> r.at).toMap,
+        rs.map(r => (r.userId, r.channelId, r.rootId) -> r.seq).toMap,
+        None
+      )
+    )
   }
 
   /** 購読する。接続が多すぎれば None。 */

@@ -2,7 +2,7 @@
 import stui.web.*
 import stui.shared.*
 
-// アバターに、オンライン（緑）・離席（黄の輪）の印を重ねる. オフラインとボットは印を出さない.
+// アバターに、オンライン（緑）・離席（黄の輪）・通知をミュート（赤）の印を重ねる. オフラインとボットは印を出さない.
 // dot を false にすると印を出さない（複数人の DM など）.
 case class Props(user: Option[UserBrief], size: Int = 18, dot: Boolean = true)
 
@@ -22,5 +22,7 @@ def marked(props: Props): List[UserBrief] = props.user.filter(_ => props.dot).to
   border: 2px solid var(--pdot-ring, var(--bg)); }
 .pdot.on { background: #22c55e; }
 .pdot.away { background: var(--bg); border: 2px solid #eab308; }
+.pdot.dnd { background: linear-gradient(#fff, #fff) center / 5px 2px no-repeat #dc2626; }
+.pdot.hide { background: var(--bg); border: 2px solid var(--muted); }
 .pdot.off, .pdot.none { display: none; }
 </style>

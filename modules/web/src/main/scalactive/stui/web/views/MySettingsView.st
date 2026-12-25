@@ -20,6 +20,7 @@ case class State(name: RV[String] = RV(""),
                  // プッシュ通知を押したときの開き方（"new"・"focus". サーバーに保存. 通知の欄の PushToggle と同じ設定）
                  openMode: RV[String] = RV(""),
                  whileViewing: RV[Boolean] = RV(true),
+                 mailOffline: RV[Boolean] = RV(false),
                  days: RV[String] = RV("90"),
                  created: RV[Option[String]] = RV(None),
                  error: RV[String] = RV(""),
@@ -40,7 +41,7 @@ def mounted(s: State): Unit = {
   pageTitle("個人設定")
   Store.me.v.foreach { m => s.name := m.name; s.tz := m.timezone }
   Api.get[List[NotifyPrefDto]]("/api/me/notify-prefs").foreach(s.prefs := _)
-  Api.get[PushPrefsDto]("/api/me/push-prefs").foreach(p => s.whileViewing := p.whileViewing)
+  Api.get[PushPrefsDto]("/api/me/push-prefs").foreach { p => s.whileViewing := p.whileViewing; s.mailOffline := p.mailOffline }
   sbirds.web.Pwa.openMode().foreach(s.openMode := _)
   loadKeys(s)
   loadLinks(s)
@@ -93,7 +94,13 @@ def hasCalendar(s: State) = calendarNames(s).mapC(_.nonEmpty)
 
 def setWhileViewing(s: State, on: Boolean): Unit = {
   s.whileViewing := on
-  Toasts.report(Api.put[PushPrefsDto]("/api/me/push-prefs", PushPrefsDto(on).asJson))(p => Store.setWhileViewing(p.whileViewing))
+  Toasts.report(Api.put[PushPrefsDto]("/api/me/push-prefs", PushPrefsReq(whileViewing = Some(on)).asJson))(p => Store.setWhileViewing(p.whileViewing))
+}
+
+/** 画面を開いている間（離席も含む）はメールを送らないか. */
+def setMailOffline(s: State, on: Boolean): Unit = {
+  s.mailOffline := on
+  Toasts.report(Api.put[PushPrefsDto]("/api/me/push-prefs", PushPrefsReq(mailOffline = Some(on)).asJson))(_ => Toasts.show("保存しました"))
 }
 
 def setDesktop(s: State, on: Boolean): Unit = {
@@ -230,11 +237,18 @@ def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
       <label class="check"><input type="checkbox" :checked="s.whileViewing.v" @change="setWhileViewing(s, event.checked)"> 画面を見ているときもプッシュ通知を送る（オフにすると、stui の画面を見ている間は、どの端末にもプッシュ通知を送りません）</label>
       <h3>営業時間（プッシュ通知を送る時間）</h3>
       <WorkHoursSettings />
-      <p class="muted small">チャンネルごとの通知（すべて・メンションだけ・通知しない・ミュート）は、各チャンネルの ⚙ から変えられます。
-        メールは、通知を受けてから少し待っても画面で読まれなかったときだけ送ります。メールでも受け取る種類を選んでください。</p>
+      <h3>メール</h3>
+      <div class="chips when">
+        <button :class='s.mailOffline.mapC(o => if (o) "chip" else "chip active")' @click="setMailOffline(s, false)">読んでいなければ送る</button>
+        <button :class='s.mailOffline.mapC(o => if (o) "chip active" else "chip")' @click="setMailOffline(s, true)">オフラインのときだけ送る</button>
+      </div>
+      <p class="muted small">どちらも、通知を受けてから少し待っても画面で読まれなかったときだけ送ります。「オフラインのときだけ」にすると、どれかの端末で stui を開いている間（離席中も）はメールを送りません。
+        一時的に止めたいときは、右上の自分のメニューの「通知をミュート」を使えます。</p>
+      <p class="muted small">メールでも受け取る種類:</p>
       <div class="chips">
         <label v-for="p in s.prefs" class="chip"><input type="checkbox" :checked="p.email" @change="setPref(s, p.kind, event.checked)"> {{ NotificationKind.label(p.kind) }}</label>
       </div>
+      <p class="muted small">チャンネルごとの通知（すべて・メンションだけ・通知しない・ミュート）は、各チャンネルの ⚙ から変えられます。</p>
     </section>
 
     <section v-if="hasCalendar(s)" class="panel">

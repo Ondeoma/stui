@@ -6,6 +6,7 @@ import cats.syntax.all.*
 import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
+import stui.shared.*
 
 import java.time.Instant
 import java.util.UUID
@@ -33,12 +34,28 @@ final class PresenceStore(xa: Transactor[IO]) extends TxStore(xa) {
           on conflict (user_id) do update set active = excluded.active""".update.run.void
   )
 
-  /** オンラインの人（seconds 秒以内に印が延びた人. 無効の人・ボットを除く）と、操作しているか. */
-  def online(seconds: Int): IO[List[(UUID, Boolean)]] = tx(
-    sql"""select p.user_id, p.active from user_presence p join app_user u on u.id = p.user_id
-          where p.seen_at > now() - make_interval(secs => $seconds) and not u.disabled and not u.is_bot
-          order by p.user_id""".query[(UUID, Boolean)].to[List]
+  /** オンラインの人（seconds 秒以内に印が延びた人. 無効の人・ボット・オフラインに見せている人を除く）と、ひとことのステータス. */
+  def snapshot(seconds: Int): IO[PresenceDto] = tx(
+    for {
+      on <-
+      (fr"select p.user_id, p.active," ++ StatusStore.mode ++
+        fr"""from user_presence p join app_user u on u.id = p.user_id left join user_status st on st.user_id = p.user_id
+             where p.seen_at > now() - make_interval(secs => $seconds) and not u.disabled and not u.is_bot
+             order by p.user_id""").query[(UUID, Boolean, String)].to[List].map(_.filter(_._3 != StatusMode.Offline))
+      statuses <-
+      (fr"""select st.user_id, st.emoji, st.message from user_status st join app_user u on u.id = st.user_id
+             where (st.emoji <> '' or st.message <> '') and not u.disabled and""" ++ StatusStore.messageOn ++
+        fr"order by st.user_id").query[UserStatusDto].to[List]
+    } yield PresenceDto(
+      on.collect { case (u, true, _) => u },
+      on.collect { case (u, false, _) => u },
+      on.collect { case (u, _, StatusMode.Dnd) => u },
+      statuses
+    )
   )
+
+  /** seconds 秒以内に進んだ既読. */
+  def readsWithin(seconds: Int): IO[List[ReadMarkDto]] = tx(ReadMarks.within(seconds))
 
   /** 入力中の印を置く（同じ人・チャンネル・スレッドの行は時刻だけ新しくする）. */
   def typing(user: UUID, channel: UUID, root: Option[UUID]): IO[Unit] = tx(

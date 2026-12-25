@@ -13,6 +13,7 @@ import scala.concurrent.duration.*
 /**
  * 通知（画面内・メール・プッシュ）。メールは少し待ってから送り、その間に画面で読んだら送らない。
  * プッシュ通知は、本人が営業時間を使っていれば、営業時間外は送らずに溜め、営業時間に入ったら送る（hours）。
+ * 通知をミュートしている人（StatusMode.Dnd）には、プッシュ通知もメールも送らない（画面の中の通知には残る）。
  * 「画面を見ている間は送らない」設定の人が画面を見ているときは送らない（画面の中で知らせるので）。
  */
 final class NotifyService(activity: ActivityStore,
@@ -97,8 +98,9 @@ final class NotifyService(activity: ActivityStore,
         _ <- h.purge(now.minus(java.time.Duration.ofDays(7)))
         users <- h.pendingUsers(500)
         _ <- users.traverse_(u =>
-          h.get(u).flatMap { (w, tz) =>
-            IO.whenA(WorkTime.isOpen(w, WorkTime.zone(tz), now))(
+          // 通知をミュートしている間は、溜めたまま待つ
+          (h.get(u), h.mutedNow(u)).flatMapN { case ((w, tz), muted) =>
+            IO.whenA(!muted && WorkTime.isOpen(w, WorkTime.zone(tz), now))(
               h.take(u).flatMap(rows =>
                 NotifyService.summarize(rows).traverse_(m => withBadge(h, u, m).flatMap(p.send(u, _)))
               )
@@ -122,15 +124,18 @@ final class NotifyService(activity: ActivityStore,
               case (Some(uid), _) =>
                 row.notificationId.fold(IO.pure(false))(activity.notificationRead).flatMap {
                   case true => IO.pure(OutboxResult.Skip("画面で既読になりました"))
-                  case false =>
-                    activity.mailTarget(uid, row.notificationId).flatMap {
-                      case None => IO.pure(OutboxResult.Skip("宛先のユーザーが無効か、メールアドレスがありません"))
-                      case Some((addr, name)) => sbirds.observe.Telemetry.span("mail.send")(m.send(Mail(
-                          addr,
-                          name,
-                          row.subject,
-                          row.body
-                        ))).as(OutboxResult.Sent).flatTap(_ => sbirds.observe.Metrics.count("stui.mails.sent"))
+                  case false => activity.mailHold(uid, PresenceFeed.OnlineSeconds).flatMap {
+                      case (true, _) => IO.pure(OutboxResult.Skip("通知をミュートしています"))
+                      case (_, true) => IO.pure(OutboxResult.Skip("画面を開いている間はメールを送らない設定です"))
+                      case _ => activity.mailTarget(uid, row.notificationId).flatMap {
+                          case None => IO.pure(OutboxResult.Skip("宛先のユーザーが無効か、メールアドレスがありません"))
+                          case Some((addr, name)) => sbirds.observe.Telemetry.span("mail.send")(m.send(Mail(
+                              addr,
+                              name,
+                              row.subject,
+                              row.body
+                            ))).as(OutboxResult.Sent).flatTap(_ => sbirds.observe.Metrics.count("stui.mails.sent"))
+                        }
                     }
                 }
               case (None, Some(addr)) => m.send(Mail(addr, addr, row.subject, row.body)).as(OutboxResult.Sent)

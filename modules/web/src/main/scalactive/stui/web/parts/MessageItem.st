@@ -10,7 +10,7 @@ import java.util.UUID
 case class Props(m: MessageDto, compact: Boolean = false, inThread: Boolean = false, canPost: Boolean = true, canManage: Boolean = false,
                  highlight: Boolean = false, editing: Boolean = false,
                  onEdit: Option[UUID] => Unit = _ => (), onReply: MessageDto => Unit = _ => (), onChanged: MessageDto => Unit = _ => (),
-                 onRemoved: UUID => Unit = _ => ())
+                 onRemoved: UUID => Unit = _ => (), onQuote: Option[MessageDto => Unit] = None, onOpenQuote: QuoteDto => Unit = Quotes.open)
 
 case class State(editor: RV[Option[EditorHandle]] = RV(None), picker: RV[Boolean] = RV(false), menu: RV[Boolean] = RV(false), up: RV[Boolean] = RV(false),
                  remind: RV[Boolean] = RV(false), todo: RV[Boolean] = RV(false))
@@ -88,6 +88,9 @@ def unread(s: State, props: Props): Unit = {
   Toasts.report(Api.markUnread(props.m.channelId, props.m.seq)) { _ => Store.reloadChannels(); Toasts.show("ここから未読にしました") }
 }
 
+def canQuote(props: Props): Boolean = props.canPost && props.onQuote.isDefined
+def quote(s: State, props: Props): Unit = { s.menu := false; props.onQuote.foreach(_(props.m)) }
+
 def remove(s: State, props: Props): Unit = {
   s.menu := false
   Dialog.confirm("このメッセージを削除しますか？", "削除する") {
@@ -158,6 +161,7 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
       <div class="body">
         <div v-if="!props.compact" class="head">
           <b class="who">{{ name(props) }}</b>
+          <StatusMark v-for="a in props.m.author.filterNot(_.bot).toList" :key="a.id" :userId="a.id" />
           <span v-if="isBot(props)" class="app">APP</span>
           <a :href='"/m/" + props.m.id' class="time" :title="Fmt.dateTime(props.m.createdAt)" @click.prevent="copyLink(s, props)">{{ Keys.posted(props.m.createdAt) }}</a>
           <span v-if="viaLabel(props).nonEmpty" class="muted small">{{ viaLabel(props) }}</span>
@@ -167,6 +171,7 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
         <div v-if="props.m.alsoChannel && !props.inThread" class="also muted small" @click="props.onReply(props.m)">スレッドへの返信</div>
         <div v-if="props.m.deleted" class="muted deleted">（このメッセージは削除されました）</div>
         <template v-if="!props.m.deleted">
+          <QuoteBox v-for="q in props.m.quote.toList" :key="q.id.toString" :q="q" :onOpen="Some(props.onOpenQuote)" />
           <div v-if="props.compact && !props.editing && imageCount(props) > 0" class="cfold"><ImageFoldButton :messageId="props.m.id" :count="imageCount(props)" /></div>
           <div v-if="!props.editing" :class="richCls(props)">
             <div v-html="props.m.html" v-rich="props.m.html"></div>
@@ -202,9 +207,11 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
           </button>
         </template>
       </div>
+      <ReadMark v-if="!props.m.deleted && !props.editing" :m="props.m" />
       <div v-if="!props.m.deleted && !props.editing" :class='if (s.picker.v || s.menu.v) "tools open" else "tools"'>
         <button v-for="e in quick" class="tool" :title='e + " を付ける"' @click="react(s, props, e)">{{ e }}</button>
         <button class="tool" title="リアクション" @click="openPicker(s, event)">☺</button>
+        <button v-if="canQuote(props)" class="tool" title="引用して返信" @click="quote(s, props)"><span class="ico ico-reply"></span></button>
         <button v-if="!props.inThread" class="tool" title="スレッドで返信" @click="props.onReply(props.m)"><span class="ico ico-thread"></span></button>
         <button class="tool" :title='if (props.m.saved) "保存を外す" else "保存"' @click="save(s, props)"><span :class='if (props.m.saved) "ico ico-bookmark-fill saved" else "ico ico-bookmark"'></span></button>
         <button class="tool" title="その他" @click="openMenu(s, event)">⋯</button>
@@ -213,6 +220,7 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
           <EmojiPicker :categories="Reactions.categories" :down="!s.up.v" :right="true" :onPick="e => react(s, props, e)" :onClose="_ => s.picker := false" />
         </div>
         <div v-if="s.menu" :class="menuCls(s)" @mouseleave="s.menu := false">
+          <button v-if="canQuote(props)" @click="quote(s, props)"><span class="ico ico-reply"></span> 引用して返信</button>
           <button @click="s.menu := false; s.remind := true">⏰ リマインド</button>
           <button @click="s.menu := false; s.todo := true">📝 Todo に追加</button>
           <button v-if="props.canPost" @click="pin(s, props)">📌 {{ if (props.m.pinned) "ピン留めを外す" else "ピン留め" }}</button>
@@ -283,6 +291,8 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
 .rc { color: var(--accent); font-weight: 700; font-size: .85rem; }
 .tools { position: absolute; right: 1rem; top: -.9rem; display: none; gap: 1px; background: var(--bg); border: 1px solid var(--line);
   border-radius: 8px; padding: 2px; box-shadow: var(--shadow); z-index: 5; }
+/* 1 行だけの投稿では、右端の既読の表示にかぶらないように少し上へ */
+.msg.compact .tools { top: -1.6rem; }
 /* ピッカーやメニューを開いている間は、カーソルがほかのメッセージに移っても消さない */
 .msg:hover .tools, .tools.open { display: flex; }
 /* ピッカーやメニューの外を押したら閉じる */

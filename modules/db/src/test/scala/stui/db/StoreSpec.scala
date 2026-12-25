@@ -136,7 +136,7 @@ class StoreSpec extends sbirds.testkit.DbSuite("stui") {
       rb <- rootOf(c.id, b.id, root.id)
       _ = assertEquals((rb.unreadReplies, rb.recentReplies.map(_.unread)), (0, List(false, false)))
       // スレッドを読むと 0 に. その後の返信だけが未読. カードには直近の 2 件だけ
-      _ <- st.messages.markThreadRead(root.id, a.id)
+      _ <- st.messages.markThreadRead(root.channelId, root.id, a.id)
       _ <- post(st, c.id, b.id, "三つ目", Some(root.id))
       ra2 <- rootOf(c.id, a.id, root.id)
       _ = assertEquals(ra2.unreadReplies, 1)

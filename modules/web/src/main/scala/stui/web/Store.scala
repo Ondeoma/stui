@@ -246,7 +246,7 @@ object Store {
    */
   private def desktopNotify(): Unit =
     if (
-      dom.document.visibilityState.toString != "visible" && Prefs.get("desktop", "on") == "on" &&
+      !MyStatus.muted && dom.document.visibilityState.toString != "visible" && Prefs.get("desktop", "on") == "on" &&
       !js.isUndefined(js.Dynamic.global.Notification) &&
       js.Dynamic.global.Notification.permission.asInstanceOf[String] == "granted"
     )
@@ -321,10 +321,12 @@ object Store {
       // オンラインの人の変化・ほかの人の入力中（中身ごと届く）
       "presence" -> (d => Presence.onPresence(d)),
       "typing" -> (d => Presence.onTyping(d)),
+      // 既読が進んだ（中身ごと届く）
+      "read" -> (d => Reads.onRead(d)),
       // ボイスチャンネルの接続の取り決め（中身ごと届く）
       "voice-signal" -> (d => Voice.onSignal(d))
     ),
-    onOpen = () => { Voice.reload(); Presence.load() },
+    onOpen = () => { Voice.reload(); Presence.load(); Reads.reload() },
     // まだ見えない番号があれば、知らせを待たずに読み直す（別のノードの変更が後からコミットされた分）
     stale = () => gaps.nonEmpty,
     delay = 120,

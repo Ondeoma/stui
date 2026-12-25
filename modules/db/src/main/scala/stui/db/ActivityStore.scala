@@ -188,6 +188,14 @@ final class ActivityStore(xa: Transactor[IO]) extends TxStore(xa) {
       .query[(String, String)].option
   )
 
+  /** 今その人へのメールを控えるか: (通知をミュートしている, 開いている間は送らない設定で、onlineSeconds 秒以内に画面がつながっていた). */
+  def mailHold(userId: UUID, onlineSeconds: Int): IO[(Boolean, Boolean)] = tx(
+    (fr"select" ++ StatusStore.muted(userId) ++
+      fr""", exists (select 1 from push_presence s join user_presence p on p.user_id = s.user_id
+          where s.user_id = $userId and s.mail_offline and p.seen_at > now() - make_interval(secs => $onlineSeconds))""")
+      .query[(Boolean, Boolean)].unique
+  )
+
   // ---------------------------------------------------------------- 監査ログ
 
   def audit(actor: Option[UUID], via: String, action: String, target: Option[String], detail: Json): IO[Unit] = tx(

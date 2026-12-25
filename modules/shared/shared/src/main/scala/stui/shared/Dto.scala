@@ -361,7 +361,8 @@ final case class MessageDto(id: UUID,
                             attachments: List[AttachmentDto],
                             recentReplies: List[ReplyPreview] = Nil,
                             unreadReplies: Int = 0,
-                            followingThread: Boolean = false) derives Encoder.AsObject, Decoder
+                            followingThread: Boolean = false,
+                            quote: Option[QuoteDto] = None) derives Encoder.AsObject, Decoder
 
 /**
  * スレッドの直近の返信（スレッドの画面のカードに出す. 古い順）. text は本文の文字だけの頭.
@@ -371,11 +372,31 @@ final case class MessageDto(id: UUID,
 final case class ReplyPreview(id: UUID, author: Option[UserBrief], text: String, createdAt: Timestamp, unread: Boolean)
   derives Encoder.AsObject, Decoder
 
-/** 投稿. body は Tiptap の文書（API では Markdown の文字列も可）. attachmentIds は先にアップロードした添付. */
+/**
+ * 引用したメッセージ（返信で引用）. name は書いた人の表示名、text は本文の文字だけの頭. 削除されていれば deleted で、name と text は空.
+ * rootId があればスレッドの返信（alsoChannel ならチャンネルにも出ている）.
+ */
+final case class QuoteDto(id: UUID,
+                          rootId: Option[UUID],
+                          alsoChannel: Boolean,
+                          name: String,
+                          text: String,
+                          createdAt: Timestamp,
+                          deleted: Boolean) derives Encoder.AsObject, Decoder
+
+/** チャンネルのメンバーと、既読の位置（seq 以下のメッセージを読んだ. まだなら 0）. 参加（joinedAt）より前のメッセージは数えない. */
+final case class ReaderDto(user: UserBrief, joinedAt: Timestamp, seq: Long) derives Encoder.AsObject, Decoder
+
+/** 既読が進んだ知らせ（SSE の read. rootId はスレッド）. */
+final case class ReadMarkDto(channelId: UUID, rootId: Option[UUID], userId: UUID, seq: Long)
+  derives Encoder.AsObject, Decoder
+
+/** 投稿. body は Tiptap の文書（API では Markdown の文字列も可）. attachmentIds は先にアップロードした添付. quoteId は引用するメッセージ（同じチャンネルのもの）. */
 final case class PostMessageReq(body: Json,
                                 rootId: Option[UUID] = None,
                                 alsoChannel: Option[Boolean] = None,
-                                attachmentIds: Option[List[UUID]] = None) derives Encoder.AsObject, Decoder
+                                attachmentIds: Option[List[UUID]] = None,
+                                quoteId: Option[UUID] = None) derives Encoder.AsObject, Decoder
 
 final case class EditMessageReq(body: Json) derives Encoder.AsObject, Decoder
 
@@ -934,8 +955,15 @@ final case class WorkDayDto(day: Int, start: String, end: String) derives Encode
  */
 final case class WorkHoursDto(enabled: Boolean, days: List[WorkDayDto]) derives Encoder.AsObject, Decoder
 
-/** プッシュ通知の設定. whileViewing が false なら、画面を見ている間は（どの端末にも）プッシュ通知を送らない. */
-final case class PushPrefsDto(whileViewing: Boolean) derives Encoder.AsObject, Decoder
+/**
+ * 画面の外への通知の設定. whileViewing が false なら、画面を見ている間は（どの端末にも）プッシュ通知を送らない.
+ * mailOffline が true なら、画面を開いている間（離席も含む）はメールを送らない.
+ */
+final case class PushPrefsDto(whileViewing: Boolean, mailOffline: Boolean = false) derives Encoder.AsObject, Decoder
+
+/** 画面の外への通知の設定を変える（入れた項目だけ変える）. */
+final case class PushPrefsReq(whileViewing: Option[Boolean] = None, mailOffline: Option[Boolean] = None)
+  derives Encoder.AsObject, Decoder
 
 /**
  * 画面の個人設定（どの端末でも同じ）. enterSends が false なら、入力欄の Enter は改行で、Ctrl（Cmd）+Enter で送る.
@@ -992,8 +1020,63 @@ object BadgeMode {
 /** 画面を見ているか（見えていて手前にある）. 見ている間は30秒ごとに送る. */
 final case class ViewingReq(viewing: Boolean) derives Encoder.AsObject, Decoder
 
-/** オンラインの人（away = しばらく画面を操作していない）. SSE の presence でも同じ形で届く. */
-final case class PresenceDto(online: List[UUID], away: List[UUID]) derives Encoder.AsObject, Decoder
+/**
+ * オンラインの人（away = しばらく画面を操作していない）. SSE の presence でも同じ形で届く.
+ * dnd は、つないでいる人のうち通知をミュートしている人. statuses は、ひとことのステータスを付けている人（オフラインの人も）.
+ */
+final case class PresenceDto(online: List[UUID],
+                             away: List[UUID],
+                             dnd: List[UUID] = Nil,
+                             statuses: List[UserStatusDto] = Nil) derives Encoder.AsObject, Decoder
+
+/** ほかの人に見えるひとことのステータス. */
+final case class UserStatusDto(userId: UUID, emoji: String, text: String) derives Encoder.AsObject, Decoder
+
+/** ステータスの出し方. */
+object StatusMode {
+
+  /** 画面を開いているか・操作しているかで自動で決める. */
+  val Auto = "auto"
+
+  /** 通知をミュート（プッシュ・デスクトップ・メールを送らない. ベルとホームには残る）. */
+  val Dnd = "dnd"
+
+  /** ほかの人にはオフラインに見せる. */
+  val Offline = "offline"
+  val all: List[String] = List(Auto, Dnd, Offline)
+}
+
+/** 自分のステータス. modeUntil・textUntil を過ぎたら元に戻る（None ならずっと）. */
+final case class MyStatusDto(mode: String = StatusMode.Auto,
+                             modeUntil: Option[Timestamp] = None,
+                             emoji: String = "",
+                             text: String = "",
+                             textUntil: Option[Timestamp] = None) derives Encoder.AsObject, Decoder {
+
+  /** 前後の空白を除き、正しければ返す. */
+  def valid: Either[String, MyStatusDto] = {
+    val c = copy(emoji = emoji.trim, text = text.trim)
+    if (!StatusMode.all.contains(c.mode)) Left("mode は auto・dnd・offline のどれかにしてください")
+    else if (c.text.length > MyStatusDto.MaxText) Left(s"ステータスは${MyStatusDto.MaxText}文字までです")
+    else if (c.emoji.length > 80) Left("絵文字が長すぎます")
+    else if ((c.text + c.emoji).exists(_.isControl)) Left("ステータスに改行は使えません")
+    else Right(if (c.mode == StatusMode.Auto) c.copy(modeUntil = None) else c)
+  }
+}
+
+object MyStatusDto {
+  val MaxText = 80
+}
+
+/** 自分のステータスを決める（全体を置き換える. 省いた項目は、自動・ひとことなしにする）. */
+final case class MyStatusReq(mode: Option[String] = None,
+                             modeUntil: Option[Timestamp] = None,
+                             emoji: Option[String] = None,
+                             text: Option[String] = None,
+                             textUntil: Option[Timestamp] = None) derives Encoder.AsObject, Decoder {
+  def status: MyStatusDto =
+    MyStatusDto(mode.getOrElse(StatusMode.Auto), modeUntil, emoji.getOrElse(""), text.getOrElse(""), textUntil)
+}
 
 /** 画面の操作の有無（しばらく操作が無ければ false）. */
 final case class PresenceReq(active: Boolean) derives Encoder.AsObject, Decoder

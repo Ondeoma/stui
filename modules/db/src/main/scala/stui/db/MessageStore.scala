@@ -30,7 +30,8 @@ final case class MessageRow(id: UUID,
                             pinnedAt: Option[Instant],
                             createdAt: Instant,
                             editedAt: Option[Instant],
-                            deletedAt: Option[Instant])
+                            deletedAt: Option[Instant],
+                            quoteId: Option[UUID])
 
 /** 投稿する内容。 */
 final case class NewMessage(channelId: UUID,
@@ -42,7 +43,8 @@ final case class NewMessage(channelId: UUID,
                             body: Json,
                             text: String,
                             props: Json,
-                            attachmentIds: List[UUID] = Nil)
+                            attachmentIds: List[UUID] = Nil,
+                            quoteId: Option[UUID] = None)
 
 /** 投稿していない添付の、数と合計の大きさ（バイト）。 */
 final case class PendingUsage(files: Int, bytes: Long)
@@ -134,6 +136,7 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
                 where r.root_id = any(${roots.toArray}) and r.seq > f.last_read_seq and r.deleted_at is null
                   and r.author_id is distinct from $viewer
                 group by r.root_id""".query[(UUID, Int)].to[List].map(_.toMap)
+        quoted <- quotes(rs.filter(_.deletedAt.isEmpty).flatMap(_.quoteId).distinct)
       } yield {
         val lm = lasts.groupMap(_._1) { (root, id, a, body, at, seq) =>
           val isUnread = readUpTo.get(root).exists(seq > _) && !a.contains(viewer)
@@ -178,11 +181,26 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
             if del then Nil else fm.getOrElse(m.id, Nil),
             lm.getOrElse(m.id, Nil),
             unread.getOrElse(m.id, 0),
-            readUpTo.contains(m.id)
+            readUpTo.contains(m.id),
+            if del then None else m.quoteId.flatMap(quoted.get)
           )
         }
       }
     }
+
+  /** 引用したメッセージの概要（同じチャンネルのものだけを引用できるので、見られる人は引用した側と同じ）. */
+  private def quotes(ids: List[UUID]): ConnectionIO[Map[UUID, QuoteDto]] =
+    if ids.isEmpty then Map.empty[UUID, QuoteDto].pure[ConnectionIO]
+    else
+      sql"""select m.id, m.root_id, m.also_channel, coalesce(m.props->>'username', u.name, ''), m.body, m.body_text, m.created_at,
+                   m.deleted_at is not null
+            from message m left join app_user u on u.id = m.author_id where m.id = any(${ids.toArray})"""
+        .query[(UUID, Option[UUID], Boolean, String, Json, String, Instant, Boolean)].to[List]
+        .map(_.map { (id, root, also, name, body, text, at, del) =>
+          // 画像・添付だけの投稿は文字が無いので、ファイル名か「画像」で示す
+          val head = List(MessageStore.preview(body), text.take(200)).find(_.nonEmpty).getOrElse("（画像）")
+          id -> QuoteDto(id, root, also, if del then "" else name, if del then "" else head, at, del)
+        }.toMap)
 
   def view(id: UUID, viewer: UUID): IO[Option[MessageDto]] =
     tx(findC(id).flatMap(_.toList.traverse(r => views(List(r), viewer)).map(_.flatten.headOption)))
@@ -343,8 +361,8 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
     val id = UUID.randomUUID()
     for {
       _ <-
-        sql"""insert into message (id, channel_id, root_id, also_channel, author_id, kind, via, body, body_text, props)
-                 values ($id, ${n.channelId}, ${n.rootId}, ${n.alsoChannel}, ${n.authorId}, ${n.kind}, ${n.via}, ${n.body}, ${n.text}, ${n.props})"""
+        sql"""insert into message (id, channel_id, root_id, also_channel, author_id, kind, via, body, body_text, props, quote_id)
+                 values ($id, ${n.channelId}, ${n.rootId}, ${n.alsoChannel}, ${n.authorId}, ${n.kind}, ${n.via}, ${n.body}, ${n.text}, ${n.props}, ${n.quoteId})"""
           .update.run
       names <- if n.attachmentIds.isEmpty then List.empty[String].pure[ConnectionIO]
       else
@@ -367,10 +385,13 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
       m <- findC(id).map(_.get)
       // チャンネルへの自分の投稿までは読んだことにする（スレッドの返信では変えない）
       _ <- if n.rootId.isDefined && !m.alsoChannel then 0.pure[ConnectionIO]
-      else sql"""update channel_member set last_read_seq = greatest(last_read_seq, ${m.seq})
-                      where channel_id = ${n.channelId} and user_id = ${n.authorId}""".update.run
+      else
+        sql"""update channel_member set last_read_seq = greatest(last_read_seq, ${m.seq})
+                      where channel_id = ${n.channelId} and user_id = ${n.authorId}""".update.run <*
+          ReadMarks.put(n.channelId, None, n.authorId, m.seq)
       _ <- n.rootId.traverse_(r =>
-        sql"update thread_follow set last_read_seq = ${m.seq} where root_id = $r and user_id = ${n.authorId}".update.run
+        sql"update thread_follow set last_read_seq = ${m.seq} where root_id = $r and user_id = ${n.authorId}".update.run *>
+          ReadMarks.put(n.channelId, Some(r), n.authorId, m.seq)
       )
       _ <- event(n.channelId, EventKind.MessageCreated, Some(id), n.rootId, Some(n.authorId))
       _ <- n.rootId.traverse_(r => event(n.channelId, EventKind.MessageUpdated, Some(r), None, Some(n.authorId)))
@@ -484,9 +505,12 @@ final class MessageStore(xa: Transactor[IO]) extends TxStore(xa) {
   def followers(rootId: UUID): IO[List[UUID]] =
     tx(sql"select user_id from thread_follow where root_id = $rootId and following".query[UUID].to[List])
 
-  def markThreadRead(rootId: UUID, userId: UUID): IO[Unit] = tx(
-    sql"""update thread_follow set last_read_seq = coalesce((select max(seq) from message where root_id = $rootId), 0)
-          where root_id = $rootId and user_id = $userId""".update.run.void
+  /** スレッドを最後まで読んだことにする（既読の位置は、フォローしていなくても残す）。 */
+  def markThreadRead(channelId: UUID, rootId: UUID, userId: UUID): IO[Unit] = tx(
+    sql"select coalesce(max(seq), 0) from message where root_id = $rootId".query[Long].unique.flatMap(seq =>
+      sql"update thread_follow set last_read_seq = $seq where root_id = $rootId and user_id = $userId".update.run *>
+        ReadMarks.put(channelId, Some(rootId), userId, seq).whenA(seq > 0)
+    )
   )
 
   /** チャンネルの最新の通し番号。 */
@@ -709,5 +733,5 @@ object MessageStore {
   /** MessageRow の列（メッセージの別名は m）。検索（SearchStore）でも使う。 */
   val cols: Fragment =
     fr"""m.id, m.seq, m.channel_id, m.root_id, m.also_channel, m.author_id, m.kind, m.via, m.body, m.body_text, m.props,
-          m.reply_count, m.last_reply_at, m.pinned_at, m.created_at, m.edited_at, m.deleted_at"""
+          m.reply_count, m.last_reply_at, m.pinned_at, m.created_at, m.edited_at, m.deleted_at, m.quote_id"""
 }

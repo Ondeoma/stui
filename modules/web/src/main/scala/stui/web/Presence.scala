@@ -10,7 +10,7 @@ import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 
 /**
- * オンラインと入力中の表示.
+ * オンラインと入力中、ひとことのステータスの表示.
  *  - オンライン: サーバーが SSE の接続で決め、変わると presence で届く（つないだときは /api/presence で読む）.
  *    この画面で IdleMillis の間操作が無ければ離席を知らせる.
  *  - 入力中: 入力欄で打っている間 SendEveryMillis ごとに知らせ、ほかの人の分は typing で届く. ShowMillis 届かなければ消す.
@@ -25,20 +25,32 @@ object Presence {
   val online: RV[Set[UUID]] = RV(Set.empty)
   val away: RV[Set[UUID]] = RV(Set.empty)
 
+  /** つないでいる人のうち、通知をミュートしている人. */
+  val dnd: RV[Set[UUID]] = RV(Set.empty)
+
+  private val statuses: RV[Map[UUID, UserStatusDto]] = RV(Map.empty)
+
+  /** その人のひとことのステータス（付けていなければ空）. */
+  def statusOf(id: UUID) = statuses.mapC(_.get(id).toList)
+
   /** (チャンネル, スレッド) → (人 → (名前, 消す時刻)). */
   private val typing: RV[Map[(UUID, Option[UUID]), Map[UUID, (String, Double)]]] = RV(Map.empty)
 
-  /** アバターに付ける印のクラス（オンライン・離席・オフライン）. ボットには付けない. */
-  def dot(u: UserBrief) = online.mapC(on =>
-    if (u.bot) "pdot none"
-    else if (on.contains(u.id)) "pdot on"
-    else if (away.v.contains(u.id)) "pdot away"
-    else "pdot off"
-  )
+  /** 人の様子（印のクラス, 説明）. 自分がオフラインに見せているときは、自分にだけ分かる輪を出す. */
+  private def look(u: UserBrief) = computed {
+    val (on, aw, mute, hide) = (online.v, away.v, dnd.v, MyStatus.current.v.mode == StatusMode.Offline)
+    if (u.bot) ("none", "")
+    else if (hide && Store.myId.contains(u.id)) ("hide", "オフラインに見せています")
+    else if (mute.contains(u.id)) ("dnd", "通知をミュート中")
+    else if (on.contains(u.id)) ("on", "オンライン")
+    else if (aw.contains(u.id)) ("away", "離席中")
+    else ("off", "オフライン")
+  }
 
-  def title(u: UserBrief) = online.mapC(on =>
-    if (on.contains(u.id)) "オンライン" else if (away.v.contains(u.id)) "離席中" else "オフライン"
-  )
+  /** アバターに付ける印のクラス（オンライン・離席・通知をミュート・オフライン）. ボットには付けない. */
+  def dot(u: UserBrief) = look(u).mapC("pdot " + _._1)
+
+  def title(u: UserBrief) = look(u).mapC(_._2)
 
   /** 入力中の人の表示（「A さんが入力中…」「A さん・B さんが入力中…」「3 人が入力中…」. いなければ空）. */
   def typingLabel(channel: UUID, root: Option[UUID]) = typing.mapC { t =>
@@ -54,8 +66,14 @@ object Presence {
   def load(): Unit = Api.presence().foreach(set)
 
   private def set(p: PresenceDto): Unit = {
-    away := p.away.toSet
-    online := p.online.toSet
+    // 変わったものだけ入れる（全員のアバターを描き直さない）
+    def put[A](rv: RV[A], v: A): Unit = if (rv.v != v) rv := v
+    put(away, p.away.toSet)
+    put(online, p.online.toSet)
+    put(dnd, p.dnd.toSet)
+    put(statuses, p.statuses.map(s => s.userId -> s).toMap)
+    // ほかの端末・タブで変えたとき
+    if (Store.myId.exists(p.dnd.contains) != MyStatus.muted) MyStatus.load()
   }
 
   def onPresence(data: String): Unit = decode[PresenceDto](data).foreach(set)
