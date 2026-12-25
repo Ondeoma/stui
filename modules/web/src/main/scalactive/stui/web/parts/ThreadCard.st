@@ -1,4 +1,5 @@
 <script lang="scala">
+import sbirds.web.Times
 import stui.web.*
 import stui.shared.*
 
@@ -41,11 +42,13 @@ def long(props: Props): Boolean = Html.text(root(props).html).length > 120 || ro
 
 def isLatest(props: Props, r: ReplyPreview): Boolean = replies(props).lastOption.exists(_.id == r.id)
 
-/** 返信の日時（既定の形式では、今日なら時刻だけ. ほかの日は 月/日 時刻）. */
-def when(t: Timestamp) = Keys.timeFormat.mapC(f =>
-  if (f != TimeFormat.Default) Fmt.postedFull(t, f)
-  else if (Fmt.dayKey(t) == Fmt.today()) Fmt.time(t)
-  else { val d = t.toDate; s"${d.getMonth().toInt + 1}/${d.getDate().toInt} ${Fmt.time(t)}" })
+/** 返信の日時（1 時間以内は「3分前」. 既定の形式では、今日なら時刻だけ. ほかの日は 月/日 時刻）. */
+def when(t: Timestamp): String =
+  if (Times.format.v != TimeFormat.Default) Fmt.at(t)
+  else Fmt.recent(t).getOrElse {
+    if (Fmt.dayKey(t) == Fmt.today()) Fmt.time(t)
+    else { val d = t.toDate; s"${d.getMonth().toInt + 1}/${d.getDate().toInt} ${Fmt.time(t)}" }
+  }
 </script>
 
 <template>
@@ -58,7 +61,7 @@ def when(t: Timestamp) = Keys.timeFormat.mapC(f =>
     <div class="row top">
       <Avatar :user="root(props).author.map(person)" :size="36" />
       <div class="grow body">
-        <div><b>{{ name(root(props)) }}</b> <span class="muted small">{{ Keys.postedFull(root(props).createdAt) }}</span>
+        <div><b>{{ name(root(props)) }}</b> <span class="muted small" :title="Fmt.dateTime(root(props).createdAt)">{{ Fmt.at(root(props).createdAt) }}</span>
           <ImageFoldButton :messageId="root(props).id" :count="imageCount(props)" /></div>
         <div :class="richCls(s, props)" v-html="root(props).html" v-rich="root(props).html"></div>
         <button v-if="!s.open.v && long(props)" class="link small" @click.stop="s.open := true">続きを表示</button>
@@ -72,7 +75,7 @@ def when(t: Timestamp) = Keys.timeFormat.mapC(f =>
         <div class="meta">
           <span v-if="isLatest(props, r)" class="latest">最新</span>
           <b>{{ r.author.map(_.name).getOrElse("") }}</b>
-          <span class="muted small">{{ when(r.createdAt) }}</span>
+          <span class="muted small" :title="Fmt.dateTime(r.createdAt)">{{ when(r.createdAt) }}</span>
           <span v-if="r.unread" class="dot">● 未読</span>
           <span v-else class="muted small">✓ 既読</span>
         </div>

@@ -2,12 +2,13 @@ package stui.web
 
 import io.circe.syntax.*
 import io.github.ondeoma.scalactive.components.ComponentManager.*
-import stui.shared.{BadgeMode, TimeFormat, Timestamp, UiPrefsDto, UiPrefsReq}
+import sbirds.web.Times
+import stui.shared.{BadgeMode, UiPrefsDto, UiPrefsReq}
 
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 
 /**
- * キー操作の表記と、画面の個人設定（Enter で送るか・未読の数え方・タブ機能・投稿日時の形式）.
+ * キー操作の表記と、画面の個人設定（Enter で送るか・未読の数え方・タブ機能・投稿日時の書き方）.
  * Mac（iPhone・iPad を含む）では Ctrl を Cmd、Alt を Option と書く（判定できないときは Ctrl のまま）.
  */
 object Keys {
@@ -41,30 +42,30 @@ object Keys {
 
   private def keepTabs(on: Boolean): Unit = { tabs := on; Prefs.set("tabs", if (on) "1" else "0") }
 
-  /** 投稿日時の形式（TimeFormat）. */
-  val timeFormat: RV[String] = RV(Prefs.get("timeFormat", TimeFormat.Default))
-
-  private def keepTime(f: String): Unit = { timeFormat := f; Prefs.set("timeFormat", f) }
-
-  /** 投稿日時（形式を変えたら描き直される）. */
-  def posted(t: Timestamp) = timeFormat.mapC(Fmt.posted(t, _))
-
-  /** 日付の区切りの無い一覧での投稿日時. */
-  def postedFull(t: Timestamp) = timeFormat.mapC(Fmt.postedFull(t, _))
-
-  /** 投稿日時の形式を変えて、サーバーに保存する. */
+  /** 投稿日時の形式（TimeFormat）を変えて、サーバーに保存する. */
   def setTimeFormat(f: String): Unit = {
-    val before = timeFormat.v
-    keepTime(f)
+    val before = Times.format.v
+    Times.setFormat(f)
     Api.put[UiPrefsDto]("/api/me/ui-prefs", UiPrefsReq(timeFormat = Some(f)).asJson).failed.foreach { e =>
-      keepTime(before)
+      Times.setFormat(before)
+      Toasts.error(e)
+    }
+  }
+
+  /** 1 時間以内の投稿を「3分前」のように書くかを変えて、サーバーに保存する. */
+  def setTimeRelative(on: Boolean): Unit = {
+    val before = Times.relative.v
+    Times.setRelative(on)
+    Api.put[UiPrefsDto]("/api/me/ui-prefs", UiPrefsReq(timeRelative = Some(on)).asJson).failed.foreach { e =>
+      Times.setRelative(before)
       Toasts.error(e)
     }
   }
 
   /** サーバーから読む（ログインした後）. */
   def load(): Unit = Api.get[UiPrefsDto]("/api/me/ui-prefs").foreach { p =>
-    keep(p.enterSends); keepBadge(p.badgeMode); keepTabs(p.tabs); keepTime(p.timeFormat)
+    keep(p.enterSends); keepBadge(p.badgeMode); keepTabs(p.tabs); Times.setFormat(p.timeFormat)
+    Times.setRelative(p.timeRelative.getOrElse(true))
   }
 
   /** タブ機能を使うかを変えて、サーバーに保存する. */

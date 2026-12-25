@@ -1,4 +1,5 @@
 <script lang="scala">
+import sbirds.web.Times
 import stui.web.*
 import stui.web.parts.*
 import io.circe.Json
@@ -211,11 +212,14 @@ def via(k: ApiKeyDto): String = k.client.fold("")(c => s"（$c 連携）")
         </div>
         <span class="muted small">{{ Keys.badgeMode.mapC(BadgeMode.describe) }}</span>
       </div>
+      <div class="field"><span>投稿日時の表示</span>
+        <label class="check"><input type="checkbox" :checked="Times.relative.v" @change="Keys.setTimeRelative(event.checked)"> 1時間以内の投稿は「たった今」「3分前」のように表示する</label>
+      </div>
       <div class="field"><span>投稿日時の形式</span>
         <div class="chips">
-          <button v-for="f in TimeFormat.all" :class='Keys.timeFormat.mapC(c => if (c == f) "chip active" else "chip")' @click="Keys.setTimeFormat(f)">{{ Fmt.posted(sample, f) }}</button>
+          <button v-for="f in TimeFormat.all" :class='Times.format.mapC(c => if (c == f) "chip active" else "chip")' @click="Keys.setTimeFormat(f)">{{ Times.render(sample, f) }}</button>
         </div>
-        <span class="muted small">今日の {{ Fmt.time(sample) }} の投稿の例です。どの形式でも、日時に乗せると年月日と時刻が出ます。</span>
+        <span class="muted small">今日の {{ Fmt.time(sample) }} の投稿の例です。どの表示でも、日時に乗せると年月日と時刻が出ます。</span>
       </div>
       <div class="field"><span>タブ機能</span>
         <label class="check"><input type="checkbox" :checked="Keys.tabs.v" @change="Keys.setTabs(event.checked)"> 画面の上部にタブの列を出し、チャンネル・DM・スレッドをタブで開いておく</label>

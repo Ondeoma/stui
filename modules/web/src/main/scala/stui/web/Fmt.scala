@@ -7,8 +7,9 @@ import scala.scalajs.js
 /** 表示の補助. */
 object Fmt {
 
-  // 日時の表示（2026/11/15 09:30・「3分前」）は sbirds-lib
-  export sbirds.web.Dates.{ago, dateTime}
+  // 日時の表示（2026/11/15 09:30・「3分前」と、個人設定の形式）は sbirds-lib
+  export sbirds.web.Dates.{ago, at, dateTime}
+  export sbirds.web.Times.{posted, recent}
   export sbirds.web.Formats.bytes
 
   /** 2026-11-15 → 11/15(日). */
@@ -45,29 +46,6 @@ object Fmt {
     val d = t.toDate
     f"${d.getHours().toInt}%02d:${d.getMinutes().toInt}%02d"
   }
-
-  private def parts(d: js.Date): TimeParts = TimeParts(
-    d.getFullYear().toInt,
-    d.getMonth().toInt + 1,
-    d.getDate().toInt,
-    "日月火水木金土".charAt(d.getDay().toInt),
-    d.getHours().toInt,
-    d.getMinutes().toInt,
-    d.getSeconds().toInt
-  )
-
-  /** 投稿日時を、形式 f（TimeFormat）で. */
-  def posted(t: Timestamp, f: String): String = {
-    val y = new js.Date()
-    y.setDate(y.getDate() - 1)
-    TimeFormat.render(f, parts(t.toDate), parts(new js.Date()), parts(y))
-  }
-
-  /** 投稿日時（日付の区切りの無い一覧で. 時刻だけの形式なら日付を足す）. */
-  def postedFull(t: Timestamp, f: String): String =
-    if (f == TimeFormat.Default) dateTime(t)
-    else if (TimeFormat.timeOnly(f)) s"${posted(t, TimeFormat.Full).take(10)} ${posted(t, f)}"
-    else posted(t, f)
 
   /** 日付の区切り（今日・昨日・11月15日(日)・2025年11月15日(土)）. */
   def dayLabel(t: Timestamp): String = {

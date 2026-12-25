@@ -149,7 +149,7 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
 <template>
   <div :id='"msg-" + props.m.id' :class="cls(props)">
     <template v-if="isSystem(props)">
-      <div class="sys"><span class="sys-time">{{ Keys.posted(props.m.createdAt) }}</span><span class="sys-text" v-html="props.m.html" v-rich="props.m.html"></span></div>
+      <div class="sys"><span class="sys-time" :title="Fmt.dateTime(props.m.createdAt)">{{ Fmt.posted(props.m.createdAt) }}</span><span class="sys-text" v-html="props.m.html" v-rich="props.m.html"></span></div>
     </template>
     <template v-else>
       <div class="gutter">
@@ -165,7 +165,7 @@ def userOf(props: Props): Option[UserBrief] = props.m.author.map(a => iconUrl(pr
           <b class="who">{{ name(props) }}</b>
           <StatusMark v-for="a in props.m.author.filterNot(_.bot).toList" :key="a.id" :userId="a.id" />
           <span v-if="isBot(props)" class="app">APP</span>
-          <a :href='"/m/" + props.m.id' class="time" :title="Fmt.dateTime(props.m.createdAt)" @click.prevent="copyLink(s, props)">{{ Keys.posted(props.m.createdAt) }}</a>
+          <a :href='"/m/" + props.m.id' class="time" :title="Fmt.dateTime(props.m.createdAt)" @click.prevent="copyLink(s, props)">{{ Fmt.posted(props.m.createdAt) }}</a>
           <span v-if="viaLabel(props).nonEmpty" class="muted small">{{ viaLabel(props) }}</span>
           <span v-if="props.m.pinned" class="pin-mark">📌 ピン留め</span>
           <ImageFoldButton v-if="!props.editing" :messageId="props.m.id" :count="imageCount(props)" />

@@ -21,7 +21,11 @@ object ApiCatalog {
       "/api/me/ui-prefs",
       "画面の個人設定 {enterSends: Enter で送るか（false なら Enter で改行し Ctrl+Enter で送る）, badgeMode: 未読の数え方（bell・bell_unread・mentions・off）, tabs: タブ機能を使うか}"
     ),
-    Endpoint("PUT", "/api/me/ui-prefs", "画面の個人設定を変える {enterSends?, badgeMode?, tabs?, timeFormat?}（入れた項目だけ変える）"),
+    Endpoint(
+      "PUT",
+      "/api/me/ui-prefs",
+      "画面の個人設定を変える {enterSends?, badgeMode?, tabs?, timeFormat?, timeRelative?: 1 時間以内の投稿を「3分前」のように書くか}（入れた項目だけ変える）"
+    ),
     Endpoint("POST", "/api/me/viewing", "画面を見ているかを知らせる {viewing}（見ている間は30秒ごと）"),
     Endpoint(
       "GET",

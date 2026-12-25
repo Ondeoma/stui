@@ -144,7 +144,7 @@ def rowCls(l: Line): String = "item" + (if (l.unread > 0) " unread" else "") + (
 def dmUser(e: Entry): Option[UserBrief] =
   Option.when(ChannelKind.isDm(e.channel.kind))(Store.channel(e.channel.id).flatMap(_.dmUsers.headOption)).flatten
 def initial(e: Entry): String = Store.titleOf(e.channel).take(1)
-def when(e: Entry): String = if (Fmt.dayLabel(e.at) == "今日") Fmt.time(e.at) else Fmt.dayLabel(e.at)
+def when(e: Entry): String = Fmt.recent(e.at).getOrElse(if (Fmt.dayLabel(e.at) == "今日") Fmt.time(e.at) else Fmt.dayLabel(e.at))
 def unreadLabel(l: Line): String =
   if (l.e.notice.isDefined || l.e.sel.messageId.isDefined) "" else if (l.unread > 99) "99+" else l.unread.toString
 
@@ -199,7 +199,7 @@ def canManage(c: UUID): Boolean = Store.channel(c).exists(_.role.contains(Channe
           <div class="body">
             <div class="t1">
               <span v-if="l.color.nonEmpty" :class='"cdot cl-" + l.color'></span><span class="title">{{ l.title }}</span>
-              <span class="when">{{ when(l.e) }}</span>
+              <span class="when" :title="Fmt.dateTime(l.e.at)">{{ when(l.e) }}</span>
             </div>
             <div v-if="l.e.head.nonEmpty" class="line">{{ l.e.head }}</div>
             <div v-for="x in l.e.lines" class="line reply">

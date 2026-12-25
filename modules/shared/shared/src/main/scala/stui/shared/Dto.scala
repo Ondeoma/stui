@@ -970,13 +970,14 @@ final case class PushPrefsReq(whileViewing: Option[Boolean] = None, mailOffline:
 /**
  * 画面の個人設定（どの端末でも同じ）. enterSends が false なら、入力欄の Enter は改行で、Ctrl（Cmd）+Enter で送る.
  * tabs が true なら、画面の上部にタブの列を出し、チャンネル・DM・スレッドをタブで開いておける（TabList）.
- * timeFormat は投稿日時の形式（TimeFormat）.
+ * timeFormat は投稿日時の形式（TimeFormat）. timeRelative は 1 時間以内の投稿を「3分前」のように書くか（無ければ書く）.
  */
 final case class UiPrefsDto(enterSends: Boolean,
                             badgeMode: String = BadgeMode.Default,
                             tabs: Boolean = false,
                             todoCalendar: Boolean = true,
-                            timeFormat: String = TimeFormat.Default)
+                            timeFormat: String = TimeFormat.Default,
+                            timeRelative: Option[Boolean] = Some(true))
   derives Encoder.AsObject, Decoder
 
 /** 画面の個人設定を変える（入れた項目だけ変える）. */
@@ -984,7 +985,8 @@ final case class UiPrefsReq(enterSends: Option[Boolean] = None,
                             badgeMode: Option[String] = None,
                             tabs: Option[Boolean] = None,
                             todoCalendar: Option[Boolean] = None,
-                            timeFormat: Option[String] = None)
+                            timeFormat: Option[String] = None,
+                            timeRelative: Option[Boolean] = None)
   derives Encoder.AsObject, Decoder
 
 /** タブの題名・タブのアイコン・アプリのアイコンに出す未読の数え方（個人設定）. プッシュ通知で付ける印も同じ数え方にする. */

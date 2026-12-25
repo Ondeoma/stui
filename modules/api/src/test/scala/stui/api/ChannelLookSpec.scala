@@ -56,15 +56,16 @@ class ChannelLookSpec extends ApiDbSuite {
     }
   }
 
-  test("投稿日時の形式: 既定は時刻だけ. 本人の分だけ変わり、知らない形式は断る") {
+  test("投稿日時の形式と「3分前」の表示: 既定は時刻だけ・オン. 本人の分だけ変わり、知らない形式は断る") {
     if dbCfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定"))
     else {
       val e = env
       import e.call
       import Method.*
       val tag = UUID.randomUUID().toString.take(8)
-      def format(c: String) =
-        call(GET, "/api/me/ui-prefs", cookie = Some(c)).map(_._2.as[UiPrefsDto].toOption.get.timeFormat)
+      def get(c: String) = call(GET, "/api/me/ui-prefs", cookie = Some(c)).map(_._2.as[UiPrefsDto].toOption.get)
+      def format(c: String) = get(c).map(_.timeFormat)
+      def relative(c: String) = get(c).map(_.timeRelative)
       def put(c: String, f: String) =
         call(PUT, "/api/me/ui-prefs", Some(Json.obj("timeFormat" -> f.asJson)), cookie = Some(c)).map(_._1)
       for {
@@ -75,6 +76,11 @@ class ChannelLookSpec extends ApiDbSuite {
         _ <- assertIO(put(a, "x"), Status.BadRequest)
         _ <- assertIO(format(a), TimeFormat.DaySec)
         _ <- assertIO(format(b), TimeFormat.Default)
+        _ <- assertIO(relative(a), Some(true))
+        _ <- call(PUT, "/api/me/ui-prefs", Some(Json.obj("timeRelative" -> false.asJson)), cookie = Some(a))
+        _ <- assertIO(relative(a), Some(false))
+        _ <- assertIO(format(a), TimeFormat.DaySec)
+        _ <- assertIO(relative(b), Some(true))
       } yield ()
     }
   }

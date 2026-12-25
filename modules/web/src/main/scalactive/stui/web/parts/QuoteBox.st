@@ -14,7 +14,7 @@ def hint(props: Props): String = if (props.onOpen.isDefined && !props.q.deleted)
   <div :class="cls(props)" :title="hint(props)" @click="open(props)">
     <span v-if="props.q.deleted" class="muted gone">（引用したメッセージは削除されました）</span>
     <template v-else>
-      <div class="qhead"><span class="ico ico-reply"></span><b>{{ props.q.name }}</b><span class="muted">{{ Keys.posted(props.q.createdAt) }}</span></div>
+      <div class="qhead"><span class="ico ico-reply"></span><b>{{ props.q.name }}</b><span class="muted" :title="Fmt.dateTime(props.q.createdAt)">{{ Fmt.posted(props.q.createdAt) }}</span></div>
       <div v-if="props.q.excerpt.isDefined" class="qtext part">{{ props.q.excerpt.getOrElse("") }}</div>
       <div v-else class="qtext">{{ props.q.text }}</div>
     </template>
