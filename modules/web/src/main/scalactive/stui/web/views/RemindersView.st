@@ -86,7 +86,7 @@ def rowCls(r: ReminderDto): String = if (r.done) "rem done" else if (r.fired) "r
 .bar { margin-bottom: .8rem; }
 .rem { display: flex; gap: .5rem; align-items: flex-start; padding: .75rem .8rem; border: 1px solid var(--line); border-radius: 8px; margin-bottom: .6rem; }
 .rem .grow > div + div { margin-top: .25rem; }
-.rem.done { opacity: .55; }
+.rem.done { opacity: .8; }
 .rem.fired { background: var(--accent-weak); }
 .ref { cursor: pointer; margin-top: .2rem; }
 .ref:hover { text-decoration: underline; }

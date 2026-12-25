@@ -238,7 +238,7 @@ def caret(r: RV[Boolean]) = r.mapC(o => if (o) "▾" else "▸")
 .item:hover { background: var(--side-hover); text-decoration: none; color: var(--side-fg); }
 .item.active { background: var(--side-active); color: #fff; }
 .item.unread { color: var(--side-fg); font-weight: 700; }
-.item.muted { opacity: .55; }
+.item.muted { opacity: .8; }
 .item.sub { font-size: .85rem; }
 .ic { width: 1.2rem; text-align: center; flex: none; display: inline-flex; justify-content: center; font-size: .9rem; }
 .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

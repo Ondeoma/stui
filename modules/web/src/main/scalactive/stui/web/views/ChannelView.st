@@ -429,7 +429,7 @@ h1 { font-size: 1.05rem; margin: 0; white-space: nowrap; overflow: hidden; text-
 .bm:hover { background: var(--hover); }
 .bm a { color: var(--fg); }
 .bm-x { border: none; background: none; padding: 0 .25rem; font-size: .8rem; opacity: 0; }
-.bm:hover .bm-x { opacity: .7; }
+.bm:hover .bm-x { opacity: .85; }
 .bm-form { display: flex; gap: .3rem; }
 .small-in { font-size: .8rem; padding: .2rem .4rem; width: 12rem; }
 .list { flex: 1; overflow-y: auto; min-height: 0; padding: .5rem 0 1rem; overflow-anchor: none; }
