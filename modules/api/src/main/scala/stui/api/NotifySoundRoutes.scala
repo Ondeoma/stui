@@ -65,6 +65,7 @@ final class NotifySoundRoutes(sounds: NotifySoundStore,
             case Some((meta, bytes)) =>
               IO.pure(Response[IO](Status.Ok).withEntity(Entity.stream(bytes, Some(meta.size))).putHeaders(
                 "Content-Type" -> r.contentType,
+                "Content-Length" -> meta.size.toString,
                 "Content-Disposition" -> sbirds.http.HttpParts.contentDisposition(r.fileName, false),
                 "X-Content-Type-Options" -> "nosniff",
                 "Content-Security-Policy" -> "sandbox",

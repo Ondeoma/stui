@@ -5,7 +5,6 @@ import io.circe.Json
 import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
-import org.http4s.headers.`Content-Type`
 import stui.core.*
 import stui.db.*
 import stui.shared.*
@@ -283,20 +282,6 @@ final class MessageRoutes(messages: MessageStore,
   private def getChangesLatest(req: Request[IO]): IO[Response[IO]] =
     authed(req)(_ => messages.latestEvent.flatMap(id => Ok(Json.obj("latest" -> id.asJson))))
 
-  private val inlineTypes = Set(
-    "image/png",
-    "image/jpeg",
-    "image/gif",
-    "image/webp",
-    "application/pdf",
-    "text/plain",
-    "video/mp4",
-    "video/webm",
-    "audio/mpeg",
-    "audio/ogg",
-    "audio/wav"
-  )
-
   private def rootParam(req: Request[IO]): Option[UUID] = param(req, "rootId").flatMap(uuidOpt)
 
   private def download(req: Request[IO], fid: UUID): IO[Response[IO]] =
@@ -311,19 +296,8 @@ final class MessageRoutes(messages: MessageStore,
                 store.get(a.s3Key).flatMap {
                   case None => err(ErrorCode.FileContentNotFound)
                   case Some((meta, bytes)) =>
-                    val inline = inlineTypes.contains(a.contentType) && !param(req, "download").contains("1")
-                    val mt = if inline then
-                      MediaType.parse(a.contentType).getOrElse(MediaType.application.`octet-stream`)
-                    else MediaType.application.`octet-stream`
-                    val hs = List[Header.ToRaw](
-                      `Content-Type`(mt),
-                      "Content-Disposition" -> sbirds.http.HttpParts.contentDisposition(a.fileName, inline),
-                      "X-Content-Type-Options" -> "nosniff",
-                      "Cache-Control" -> "private, max-age=3600"
-                    ) ++
-                      (if a.contentType == "application/pdf" then Nil
-                       else List[Header.ToRaw]("Content-Security-Policy" -> "sandbox"))
-                    IO.pure(Response[IO](Status.Ok).withEntity(Entity.stream(bytes, Some(meta.size))).putHeaders(hs*))
+                    val dl = param(req, "download").contains("1")
+                    IO.pure(sbirds.http.HttpParts.file(a.fileName, a.contentType, meta.size, bytes, download = dl))
                 }
               )
           )
